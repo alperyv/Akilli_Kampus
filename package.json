@@ -1,0 +1,25 @@
+{
+  "name": "tansu-desktop",
+  "productName": "Akıllı Kampüs izleme arayüzü",
+  "version": "0.1.0",
+  "description": "Akıllı Kampüs izleme arayüzü",
+  "main": "desktop.cjs",
+  "scripts": {
+    "test": "node build.cjs",
+    "start": "electron .",
+    "build": "electron-builder --dir",
+    "win": "electron-builder --win nsis portable --x64 --publish never",
+    "mac": "electron-builder --mac dmg --universal"
+  },
+  "devDependencies": {
+    "electron": "^42.0.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "tr.edu.gtu.tansu",
+    "files": ["api.cjs","desktop.cjs", "index.html", "*.js","*.css"],
+    "win": {"signExecutable": false},
+    "nsis": {"artifactName": "${productName} - Kurulum ${version}.${ext}"},
+    "portable": {"artifactName": "${productName} - Taşınabilir ${version}.${ext}"}
+  }
+}
