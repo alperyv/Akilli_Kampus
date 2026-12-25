@@ -1,6 +1,12 @@
 node_modules/
 dist/
 *.log
+*.blockmap
 .DS_Store
 Thumbs.db
 .env
+auth.config.json
+campus-auth.json
+runtime.config.json
+docker-ai-server/.env
+docker-ai-server/kayıtlar/

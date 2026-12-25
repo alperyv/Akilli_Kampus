@@ -54,3 +54,24 @@ dialog{border:0;border-radius:16px;padding:24px;color:var(--ink);max-width:94vw}
 @media(max-width:590px){.metrics,.metrics:has(section:nth-child(6)),.scaleHK{grid-template-columns:repeat(2,minmax(0,1fr))}.metrics section{padding:11px}main{padding:12px}h1{font-size:1.6em}.eventRow{grid-template-columns:106px 1fr 48px}.eventRow small{font-size:10px}.tooltip{font-size:11px;max-width:80%}.switches button{padding:6px 9px}.actions button{padding:7px}.panel{padding:12px}.meta{font-size:.82em}}
 
 .brand small{display:block;color:#b8dfdf;font-size:.8em;font-weight:500;letter-spacing:0}
+.badge.live{color:#0f5c43;background:#dcf7eb;border-color:#9be0c1}.badge.live:before{background:#19986b}
+.badge.error{color:#8f2424;background:#fde7e7;border-color:#f2b5b5}.badge.error:before{background:#c93b3b}
+.authGate{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:#102f3fe8;padding:16px}
+.authCard{width:min(420px,100%);background:#fff;border-radius:16px;padding:28px;display:grid;gap:12px;box-shadow:0 18px 48px #071e2b66}
+.authCard h2{font-size:1.4em;color:var(--ink)}
+.authCard label{display:grid;gap:5px;font-size:.92em;color:#3d5b68;font-weight:550}
+.authCard input,.authCard select{width:100%;padding:9px 11px;border:1px solid #c9d9de;border-radius:8px;cursor:text}
+.authCard .authError{color:#8f2424;background:#fde7e7;border:1px solid #f2b5b5;border-radius:8px;padding:9px 11px;font-size:.9em}
+.authActions{display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;margin-top:4px}
+.authActions .primary{background:var(--teal);border-color:var(--teal);color:#fff;font-weight:600}
+.authActions .primary:enabled:hover{background:#00635b;color:#fff}
+#cameras{width:min(420px,94vw)}
+#cameras .camForm,#cameras .camLive{display:grid;gap:10px}
+#cameras .camField{display:grid;gap:5px;font-size:.92em;color:#3d5b68;font-weight:550}
+#cameras .camField input{width:100%;padding:9px 11px;border:1px solid #c9d9de;border-radius:8px;cursor:text}
+#cameras .camWarn{margin:0;color:#884819;font-size:.88em;font-weight:550}
+#cameras .camError{color:#8f2424;background:#fde7e7;border:1px solid #f2b5b5;border-radius:8px;padding:8px 10px;font-size:.9em}
+#cameras .camActions{display:flex;gap:8px;justify-content:flex-end;margin-top:4px}
+#cameras .camActions button{margin-top:0}
+#cameras .camActions .primary{background:var(--teal);border-color:var(--teal);color:#fff;font-weight:600}
+#cameras .camActions .primary:enabled:hover{background:#00635b;color:#fff}

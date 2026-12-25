@@ -12,14 +12,33 @@
     "mac": "electron-builder --mac dmg --universal"
   },
   "devDependencies": {
-    "electron": "^42.0.0",
+    "electron": "^45.8.2",
     "electron-builder": "^26.0.12"
   },
   "build": {
     "appId": "tr.edu.gtu.tansu",
-    "files": ["api.cjs","desktop.cjs", "index.html", "*.js","*.css"],
-    "win": {"signExecutable": false},
-    "nsis": {"artifactName": "${productName} - Kurulum ${version}.${ext}"},
-    "portable": {"artifactName": "${productName} - Taşınabilir ${version}.${ext}"}
+    "productName": "AkilliKampus",
+    "asar": false,
+    "files": [
+      "api.cjs",
+      "desktop.cjs",
+      "index.html",
+      "*.js",
+      "*.css",
+      "runtime.config.json"
+    ],
+    "mac": {
+      "executableName": "AkilliKampus",
+      "identity": null
+    },
+    "win": {
+      "signExecutable": false
+    },
+    "nsis": {
+      "artifactName": "${productName} - Kurulum ${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "${productName} - Taşınabilir ${version}.${ext}"
+    }
   }
 }

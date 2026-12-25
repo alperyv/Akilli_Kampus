@@ -1,3 +1,4 @@
+const path = require('node:path')
 const {app, BrowserWindow, session} = require('electron')
 const {productName} = require('./package.json')
 app.setName(productName)
@@ -19,11 +20,12 @@ function createPanel(hash = '') {
     return {action: 'deny'}
   })
   panel.loadURL(entry + hash)
-  panel.webContents.on('console-message',(_,info)=>{if(info.level==='error')console.error(info.message)})
+  panel.webContents.on('console-message', event => { if (event.level === 'error') console.error(event.message) })
 }
 
 app.whenReady().then(async () => {
-  entry = (await require('./api.cjs').start()).url
+  const configPath = path.join(app.getPath('userData'), 'campus-auth.json')
+  entry = (await require('./api.cjs').start({ configPath })).url
   session.defaultSession.setPermissionRequestHandler((contents, permission, reply) => reply(false))
   createPanel()
   app.on('activate', () => {
