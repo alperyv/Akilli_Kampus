@@ -67,9 +67,15 @@ async function proxyMl(req, res, remotePath, method = 'GET', bodyObj = null) {
       signal: AbortSignal.timeout(method === 'POST' ? 60000 : 12000),
       headers: { Accept: 'application/json' }
     }
-    if (bodyObj !== null) {
+    if (method === 'POST') {
+      const token = process.env.ML_RETRAIN_TOKEN
+      if (!token || !base.startsWith('https://') && !['localhost','127.0.0.1'].includes(new URL(base).hostname)) {
+        sendJson(res, 503, { error: 'Eğitim için ML_RETRAIN_TOKEN ve yerel veya HTTPS servis adresi gerekli.' })
+        return
+      }
+      opts.headers.Authorization = 'Bearer ' + token
       opts.headers['Content-Type'] = 'application/json'
-      opts.body = JSON.stringify(bodyObj)
+      opts.body = JSON.stringify(bodyObj || {})
     }
     const response = await fetch(targetUrl, opts)
     const text = await response.text()
@@ -483,6 +489,8 @@ function start(options = {}) {
     }
 
     if (url.pathname === '/api/ml/retrain' && req.method === 'POST') {
+      if (!getSession(req)) return sendJson(res, 401, { error: 'Oturum açmanız gerekiyor.' })
+      if (req.headers.origin && req.headers.origin !== 'http://' + req.headers.host) return sendJson(res, 403, { error: 'Geçersiz kaynak.' })
       const body = await readJsonBody(req).catch(() => ({}))
       await proxyMl(req, res, '/api/ml/retrain', 'POST', body)
       return

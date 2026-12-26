@@ -17,11 +17,15 @@ function Forecast(){
    if(!r.ok)throw Error(json.error||('HTTP '+r.status))
    setState(prev=>({...prev,loading:false,error:'',data:json}))
   }catch(err){
-   setState(prev=>({...prev,loading:false,error:err.message}))
+   setState(prev=>({...prev,loading:false,data:null,error:err.message}))
   }
  },[hours,canApi])
 
- React.useEffect(()=>{loadForecast(hours)},[hours,loadForecast])
+ React.useEffect(()=>{
+  loadForecast(hours)
+  const timer=setInterval(()=>loadForecast(hours),60000)
+  return ()=>clearInterval(timer)
+ },[hours,loadForecast])
 
  async function triggerRetrain(){
   setState(prev=>({...prev,busy:true,syncMsg:'',error:''}))
@@ -29,7 +33,10 @@ function Forecast(){
    const r=await fetch('/api/ml/retrain',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({days:7})})
    const json=await r.json().catch(()=>({}))
    if(!r.ok)throw Error(json.error||('HTTP '+r.status))
-   const msg=json.campusOnline
+   let msg
+   if(!json.trained)msg='Yeterli ölçüm yok. Mevcut model korundu.'
+   else if(json.trainSummary?.promoted===false)msg='Yeni model değerlendirmeyi geçemedi. Mevcut model korundu.'
+   else msg=json.campusOnline
     ?'Kampüs ve ÇŞİDB verisi indirildi ('+(json.totalRecords||0)+' kayıt) ve model yeniden eğitildi.'
     :(json.trained
       ?'ÇŞİDB verisiyle model eğitildi ('+(json.totalRecords||0)+' kayıt). Kampüs sunucusu çevrimdışı.'
@@ -93,7 +100,7 @@ function Forecast(){
      h('span',{style:{marginLeft:'8px'}},
       isReady
        ?'Son eğitim: '+stamp(new Date(fData.trainedAt).getTime())+' · '+fData.totalSamples+' örnek · ÇŞİDB eşleşme: '+(fData.csbMatchedSamples||0)
-       :'Model henüz eğitilmemiş. Haftalık veriyi indir & eğit butonuyla başlatabilirsiniz.')),
+       :fData?.trainedAt?'Güncel tahmin yok. Son bir saatte ölçüm alınan metrik gerekiyor.':'Model henüz eğitilmemiş. Haftalık veriyi indir & eğit butonuyla başlatabilirsiniz.')),
     h('button',{onClick:triggerRetrain,disabled:state.busy,className:'primary'},
      state.busy?'İndiriliyor & eğitiliyor…':'Haftalık veriyi indir & eğit'))),
   state.syncMsg&&h('div',{className:'notice'},h('b',null,'Senkronizasyon: '),state.syncMsg),
@@ -120,7 +127,10 @@ function Forecast(){
      onClick:()=>setMetric(m[0])
     },m[1]))),
 
-  isReady&&h(Metrics,{rows:[
+  isReady&&h('p',null,points.length
+   ?'Son ölçüm: '+stamp(Date.parse(fData.lastObserved[metric]))
+   :'Bu metrik için güncel tahmin yok.'),
+  points.length>0&&h(Metrics,{rows:[
    [activeMeta[1]+' (ilk adım)',values,activeMeta[2],0,'Tahmin başlangıcı',fmt(latestVal,1),1],
    ['Beklenen en düşük',values,activeMeta[2],1,hours+' saatlik alt uç',fmt(minVal,1),1],
    ['Beklenen en yüksek',values,activeMeta[2],2,hours+' saatlik üst uç',fmt(maxVal,1),1],

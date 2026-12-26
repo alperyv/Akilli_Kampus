@@ -205,6 +205,9 @@ function trainModel(options = {}) {
   }
 
   const csbMatchedCount = records.filter((r) => r.csb_matched).length;
+  if (!Object.keys(trainedModels).length) {
+    return { metricsTrained: 0, promoted: false, reason: 'insufficient_data' };
+  }
   const candidate = {
     version: `v${Date.now()}`,
     trainedAt: new Date().toISOString(),
@@ -219,7 +222,7 @@ function trainModel(options = {}) {
 
   const prev = readExistingModel();
   let promoted = true;
-  if (prev && prev.source === source && prev.totalSamples >= 48 && source === 'live') {
+  if (prev && Object.keys(prev.models || {}).length && prev.source === source && prev.totalSamples >= 48 && source === 'live') {
     if (candidate.avgRmse > prev.avgRmse * 1.15) promoted = false;
   }
   candidate.promoted = promoted;

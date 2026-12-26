@@ -20,7 +20,7 @@ Sistem iki bağımsız bileşenden oluşur:
   - **Gazlar:** O₃, NO₂, SO₂, CO ve CO₂ ölçümleri
   - **Ham Değerler ve Birim Dönüşümleri:** `ppm` ve `µg/m³` karşılaştırma tabloları
   - **Ulusal HKİ:** Hava kalitesi indeksi ve baskın kirletici görünümü
-  - **Kameralar:** Yaya/araç hareket sayımları ve yetki koduyla korunan canlı görüntü erişimi
+  - **Kameralar:** Yaya/araç hareket sayımları ve canlı görüntü kapalı (akış bağlı değil)
   - **Tahmin & AI:** 6 saat, 24 saat, 72 saat ve 7 günlük tahmin grafikleri, güven aralıkları, beklenen hava/hava kalitesi riskleri, ani düşüş/yükseliş anomalileri ve model doğruluk geçmişi (`MAE`, `RMSE`, `R²`)
 - **Zaman Aralıkları:** 1 sa, 6 sa, 24 sa, 7 gün ve 30 gün
 - **Görünüm Modları:** Çalışma görünümü, büyük ekran (wall) modu, ayrı pencere açma ve simülasyon modu
@@ -69,6 +69,13 @@ docker compose up -d --build
 ```
 
 Konteyner çalışır durumdayken haftalık veri senkronizasyonu ve öz-eğitim görevi her Pazartesi `03:00` (`Europe/Istanbul`) saatinde otomatik olarak çalışır.
+
+## Tahmin servisini güncellerken
+
+- Docker portu yalnızca yerel makinede yayımlanır. Uzak istemciler için HTTPS ters vekili ve erişim kısıtlaması kullanın. Masaüstünde ML_API_URL adresini bu HTTPS servisine ayarlayın.
+- Manuel eğitim varsayılan olarak kapalıdır. Güvenilir operatörün masaüstü sürecine ve Docker servisinin .env dosyasına aynı rastgele ML_RETRAIN_TOKEN değerini verin. Anahtarı repoya veya uygulama paketine eklemeyin. Paylaşılan bilgisayarda bu sürecin her oturum açmış kullanıcısı eğitim başlatabilir.
+- Haftalık eğitim devam eder. Bir metriğin son ölçümü bir saatten eskiyse o metrik için tahmin gösterilmez. Kesintisiz tahmin için saatlik güncel veri gerekir.
+- Kamera yayınını açmadan önce yayın sunucusunda kullanıcı yetkisini doğrulayın. Eski istemci kodunu yeniden kullanmayın.
 
 ## Lisans / Not
 

@@ -1,5 +1,17 @@
 'use strict';
 
+const { timingSafeEqual } = require('node:crypto');
+let syncing = false;
+async function sync(days) {
+  if (syncing) return null;
+  syncing = true;
+  try {
+    return await runWeeklySync({ days });
+  } finally {
+    syncing = false;
+  }
+}
+
 const http = require('node:http');
 const { generateForecast, getModelStatus } = require('./forecast.cjs');
 const { runWeeklySync } = require('./weekly_sync.cjs');
@@ -9,9 +21,6 @@ const HOST = process.env.HOST || '0.0.0.0';
 
 function sendJson(res, status, payload) {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
   res.writeHead(status);
   res.end(JSON.stringify(payload));
 }
@@ -43,7 +52,7 @@ function startWeeklyScheduler() {
       lastRunDate = dateKey;
       console.log(`[scheduler] Haftalık veri indirme ve öz-eğitim başlatıldı (${dateKey})`);
       try {
-        const res = await runWeeklySync({ days: 7 });
+        const res = await sync(7);
         console.log('[scheduler] Tamamlandı:', JSON.stringify(res));
       } catch (err) {
         console.error('[scheduler] Hata:', err.message);
@@ -74,9 +83,17 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === '/api/ml/retrain' && req.method === 'POST') {
     try {
-      const body = await readJsonBody(req).catch(() => ({}));
+      const token = process.env.ML_RETRAIN_TOKEN;
+      if (!token) return sendJson(res, 503, { error: 'Manuel eğitim kapalı.' });
+      const expected = Buffer.from('Bearer ' + token);
+      const received = Buffer.from(req.headers.authorization || '');
+      if (received.length !== expected.length || !timingSafeEqual(received, expected)) {
+        return sendJson(res, 401, { error: 'Yetkisiz istek.' });
+      }
+      const body = await readJsonBody(req);
       const days = Math.min(30, Math.max(1, Number(body.days) || 7));
-      const result = await runWeeklySync({ days });
+      const result = await sync(days);
+      if (!result) return sendJson(res, 409, { error: 'Eğitim zaten sürüyor.' });
       sendJson(res, 200, result);
     } catch (err) {
       sendJson(res, 500, { error: err.message });
@@ -87,7 +104,8 @@ const server = http.createServer(async (req, res) => {
   sendJson(res, 404, { error: 'Bulunamadı' });
 });
 
-server.listen(PORT, HOST, () => {
+module.exports = server;
+if (require.main === module) server.listen(PORT, HOST, () => {
   console.log(`Akıllı Kampüs AI Sunucusu çalışıyor: http://${HOST}:${PORT}`);
   startWeeklyScheduler();
 });

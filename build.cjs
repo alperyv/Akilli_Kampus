@@ -35,6 +35,17 @@ for(const [clock,count] of [['00:00',1],['14:55',180],['23:55',288]]){
  assert.equal(six.length,72)
 }
 const [today,six]=run('fixedPeriods(endTime)')
+ctx.fixedEnd=Date.parse('2026-12-25T14:55:00+03:00')
+ctx.fixed={records:Array.from({length:180},(_,i)=>({
+ _time:ctx.fixedEnd-i*300000,site:run('sites[0]'),_field:'walk',_value:1
+}))}
+for(const [hours] of run('periods')){
+ const [dayRows,sixRows]=run('buildLiveData('+hours+',fixedEnd,{fixed}).fixedCounts')
+ assert.equal(dayRows.length,180)
+ assert.equal(sixRows.length,72)
+ assert.equal(dayRows.reduce((n,row)=>n+row.walk0,0),180)
+ assert.equal(sixRows.reduce((n,row)=>n+row.walk0,0),72)
+}
 for(const [hours,,stride] of run('periods')){
  const data=run('simulation('+hours+',endTime)')
  assert.equal(data.times.length,12*hours/stride)
@@ -54,10 +65,22 @@ for(const [hours,,stride] of run('periods')){
   const app=run('App()')
   plots=0
   const text=render(app)
-  assert.ok(text.includes('Simülasyon')&&text.includes(run('titles['+i+']'))&&plots>0,'Missing page '+i)
+  assert.ok(text.includes('Simülasyon')&&text.includes(run('titles['+i+']'))&&(i===7?text.includes('Öz-eğitimli'):plots>0),'Missing page '+i)
   assert.doesNotMatch(text,/NaN|Infinity|undefined/)
  }
- console.log(hours+' sa · 7 pano doğrulandı')
+ console.log(hours+' sa · '+tabs.length+' pano doğrulandı')
+}
+// Render the data-dependent chart as well as the initial offline view.
+const useState=R.useState
+const forecast={ready:true,trainedAt:end,lastObserved:{temp:end},totalSamples:72,
+ series:{temp:[1,2,3].map(i=>({timestamp:end+i*3600000,value:i,lower:i-1,upper:i+1}))}}
+R.useState=initial=>initial?.syncMsg===''?[{...initial,loading:false,data:forecast},()=>{}]:useState(initial)
+try{
+ const screen=render(run('Forecast()'))
+ assert.ok(screen.includes('Son ölçüm')&&screen.includes('Sıcaklık tahmini'))
+ assert.doesNotMatch(screen,/NaN|Infinity|undefined/)
+}finally{
+ R.useState=useState
 }
 fs.writeFileSync(__dirname+'/../Tansu.html',html)
 

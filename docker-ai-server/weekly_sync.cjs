@@ -427,7 +427,8 @@ async function runWeeklySync(options = {}) {
   if (!skipTrain && merged.length >= 48) {
     const { trainModel } = require('./train.cjs');
     result.trainSummary = trainModel({ records: merged, source: campusOnline ? 'live' : 'csb' });
-    result.trained = true;
+    result.trained = result.trainSummary.metricsTrained > 0;
+    if (!result.trained) return result;
     logLine(`Model eğitimi tamamlandı (örnek: ${merged.length}).`);
   } else if (!skipTrain) {
     logLine(`Yeterli canlı kayıt yok (${merged.length} < 48); mevcut model korundu.`);

@@ -48,13 +48,23 @@ function getTrainingHistory(limit = 10) {
     .filter(Boolean);
 }
 
-function getModelStatus() {
-  const model = loadLatestModel();
+function usableMetrics(model, now = Date.now()) {
+  return METRICS.filter(key => {
+    const m = model?.models?.[key];
+    const age = now - Date.parse(m?.lastTimestamp);
+    return age >= 0 && age < 3600000 && m.lastValues24?.length === 24 &&
+      m.lastValues24.every(Number.isFinite) && m.metrics && Array.isArray(m.weights) &&
+      m.weights.length > 0 && m.weights.every(Number.isFinite);
+  });
+}
+
+function getModelStatus(model = loadLatestModel()) {
   if (!model) {
     return { ready: false, source: 'none', trainedAt: null, totalSamples: 0, csbMatchedSamples: 0, avgRmse: null, metrics: {}, history: getTrainingHistory() };
   }
   const metricsSummary = {};
-  for (const [k, v] of Object.entries(model.models || {})) {
+  for (const k of usableMetrics(model)) {
+    const v = model.models[k];
     metricsSummary[k] = {
       label: (METRIC_LABELS[k] || {}).label || k,
       unit: (METRIC_LABELS[k] || {}).unit || '',
@@ -65,7 +75,7 @@ function getModelStatus() {
     };
   }
   return {
-    ready: true,
+    ready: Object.keys(metricsSummary).length > 0,
     version: model.version,
     source: model.source,
     trainedAt: model.trainedAt,
@@ -157,11 +167,15 @@ function generateForecast(hoursInput = 24) {
     return { ready: false, source: 'none', hours, trainedAt: null, series: {}, anomalies: [], risks: [], modelMetrics: {}, history: getTrainingHistory() };
   }
   const series = {};
-  for (const metric of METRICS) {
-    if (model.models && model.models[metric]) series[metric] = forecastMetric(model.models[metric], hours);
+  const status = getModelStatus(model);
+  const lastObserved = {};
+  for (const metric of Object.keys(status.metrics)) {
+    lastObserved[metric] = model.models[metric].lastTimestamp;
+    series[metric] = forecastMetric(model.models[metric], hours);
   }
   return {
-    ready: true,
+    ready: status.ready,
+    lastObserved,
     version: model.version,
     source: model.source,
     hours,
@@ -172,7 +186,7 @@ function generateForecast(hoursInput = 24) {
     series,
     anomalies: detectAnomalies(series, model),
     risks: buildRisks(series),
-    modelMetrics: getModelStatus().metrics,
+    modelMetrics: status.metrics,
     history: getTrainingHistory()
   };
 }

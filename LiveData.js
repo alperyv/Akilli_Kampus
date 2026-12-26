@@ -153,11 +153,27 @@ function buildLiveData(hours, end, payload) {
   const vision = mapVisionRecords(movement?.records, times, strideMs)
   Object.assign(data, vision)
 
+  // Fixed periods always use five-minute counts, independent of chart resolution.
+  const last = Math.floor(end / step) * step
+  const midnight = Math.floor((last + 10800000) / 86400000) * 86400000 - 10800000
+  const start = Math.min(midnight, last - 71 * step)
+  const slots = Array.from({length: 1 + (last - start) / step}, (_, i) => start + i * step)
+  const counts = mapVisionRecords(payload?.fixed?.records, slots, step)
+  const rows = slots.map((_, i) => {
+    const row = {}
+    for (let j = 0; j < sites.length; j++) {
+      row['walk'+j] = counts['walk'+j][i]
+      row['car'+j] = counts['car'+j][i]
+    }
+    return row
+  })
+  data.fixedCounts = [rows.slice((midnight - start) / step), rows.slice(-72)]
+
   events.forEach((_, i) => {
     data['event' + i] = new Array(times.length).fill(0)
   })
 
-  const keys = Object.keys(data).filter(k => Array.isArray(data[k]) && data[k].length === times.length && k !== 'times')
+  const keys = Object.keys(data).filter(k => Array.isArray(data[k]) && data[k].length === times.length && k !== 'times' && k !== 'fixedCounts')
   data.rows = times.map((_, i) => {
     const row = {}
     for (const k of keys) row[k] = data[k][i]

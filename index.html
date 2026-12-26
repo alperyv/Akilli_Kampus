@@ -78,8 +78,8 @@ function App(){
   if(mode!=='live'||!canLive||!auth.authenticated)return
   let timer
   const controller=new AbortController()
-  async function fetchSource(path){
-   const r=await fetch(path+'?hours='+hours,{signal:controller.signal})
+  async function fetchSource(path,range=hours){
+   const r=await fetch(path+'?hours='+range,{signal:controller.signal})
    const json=await r.json().catch(()=>({}))
    if(r.status===401){
     setAuth(prev=>({...prev,authenticated:false,username:null}))
@@ -90,17 +90,20 @@ function App(){
   }
   async function load(){
    setLive(prev=>({...prev,status:prev.payload?'refreshing':'loading'}))
-   const [w,a,m]=await Promise.allSettled([
+   const [w,a,m,fixed]=await Promise.allSettled([
     fetchSource('/api/weather'),
     fetchSource('/api/air-quality'),
-    fetchSource('/api/movement')
+    fetchSource('/api/movement'),
+    hours===24?null:fetchSource('/api/movement',24)
    ])
    if(controller.signal.aborted)return
    const errors=[]
    if(w.status==='rejected')errors.push('Meteoroloji: '+w.reason.message)
    if(a.status==='rejected')errors.push('Gaz/HKİ: '+a.reason.message)
    if(m.status==='rejected')errors.push('Kamera: '+m.reason.message)
+   if(fixed.status==='rejected')errors.push('Sabit dönemler: '+fixed.reason.message)
    const payload={
+    fixed:hours===24?m.value:fixed.value,
     weather:w.status==='fulfilled'?w.value:null,
     air:a.status==='fulfilled'?a.value:null,
     movement:m.status==='fulfilled'?m.value:null
