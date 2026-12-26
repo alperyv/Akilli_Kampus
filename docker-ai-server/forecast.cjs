@@ -58,12 +58,12 @@ function usableMetrics(model, now = Date.now()) {
   });
 }
 
-function getModelStatus(model = loadLatestModel()) {
+function getModelStatus(model = loadLatestModel(), now = Date.now()) {
   if (!model) {
-    return { ready: false, source: 'none', trainedAt: null, totalSamples: 0, csbMatchedSamples: 0, avgRmse: null, metrics: {}, history: getTrainingHistory() };
+    return { ready: false, source: 'none', trainedAt: null, inputsRefreshedAt: null, totalSamples: 0, csbMatchedSamples: 0, avgRmse: null, metrics: {}, history: getTrainingHistory() };
   }
   const metricsSummary = {};
-  for (const k of usableMetrics(model)) {
+  for (const k of usableMetrics(model, now)) {
     const v = model.models[k];
     metricsSummary[k] = {
       label: (METRIC_LABELS[k] || {}).label || k,
@@ -79,6 +79,7 @@ function getModelStatus(model = loadLatestModel()) {
     version: model.version,
     source: model.source,
     trainedAt: model.trainedAt,
+    inputsRefreshedAt: model.inputsRefreshedAt || null,
     totalSamples: model.totalSamples,
     csbMatchedSamples: model.csbMatchedSamples || 0,
     avgRmse: model.avgRmse,
@@ -159,15 +160,15 @@ function buildRisks(seriesMap) {
   return risks;
 }
 
-function generateForecast(hoursInput = 24) {
+function generateForecast(hoursInput = 24, now = Date.now()) {
   const allowed = [6, 24, 72, 168];
   const hours = allowed.includes(Number(hoursInput)) ? Number(hoursInput) : 24;
   const model = loadLatestModel();
   if (!model) {
-    return { ready: false, source: 'none', hours, trainedAt: null, series: {}, anomalies: [], risks: [], modelMetrics: {}, history: getTrainingHistory() };
+    return { ready: false, source: 'none', hours, trainedAt: null, inputsRefreshedAt: null, series: {}, anomalies: [], risks: [], modelMetrics: {}, history: getTrainingHistory() };
   }
   const series = {};
-  const status = getModelStatus(model);
+  const status = getModelStatus(model, now);
   const lastObserved = {};
   for (const metric of Object.keys(status.metrics)) {
     lastObserved[metric] = model.models[metric].lastTimestamp;
@@ -180,6 +181,7 @@ function generateForecast(hoursInput = 24) {
     source: model.source,
     hours,
     trainedAt: model.trainedAt,
+    inputsRefreshedAt: model.inputsRefreshedAt || null,
     totalSamples: model.totalSamples,
     csbMatchedSamples: model.csbMatchedSamples || 0,
     avgRmse: model.avgRmse,

@@ -50,3 +50,50 @@ test('Eğitim uçları oturumsuz veya anahtarsız çağrıları reddeder', async
   assert.equal(await post(url),401)
   assert.equal(await post(url,{Authorization:'Bearer test-fake'}),401)
 })
+
+test('Pazartesi eğitilen model perşembe günü yeni ölçümlerle tahmin üretir, veri kesilince gizler', async () => {
+  const { refreshForecastInputs } = require('../docker-ai-server/weekly_sync.cjs')
+  const mondayEnd = Date.parse('2026-12-21T03:00:00.000Z')
+  const mondayRecords = Array.from({length:72}, (_, i) => ({
+    timestamp: new Date(mondayEnd - (71 - i) * 3600000).toISOString(),
+    temp: 10 + Math.sin(i / 4)
+  }))
+  const trained = trainModel({ records: mondayRecords, source: 'live' })
+  assert.equal(trained.promoted, true)
+  const before = JSON.parse(fs.readFileSync(LATEST_MODEL_PATH, 'utf8'))
+  const mondayWeights = before.models.temp.weights
+
+  // Perşembe (+72 saat): yeni veri yokken eski tahmin gizlenmeli
+  const thursdayNow = mondayEnd + 72 * 3600000 + 10 * 60000
+  assert.equal(getModelStatus(undefined, thursdayNow).ready, false)
+  assert.deepEqual(generateForecast(6, thursdayNow).series, {})
+
+  // Kopuk (1 saat eksik) girdi penceresi mevcut modeli bozmamalı
+  const gappedThursday = Array.from({length:24}, (_, i) => ({
+    timestamp: new Date(mondayEnd + (72 - (23 - i)) * 3600000).toISOString(),
+    temp: 14 + Math.cos(i / 3)
+  })).filter((_, i) => i !== 10)
+  const gapRes = await refreshForecastInputs({ records: gappedThursday, now: thursdayNow })
+  assert.equal(gapRes.refreshed, false)
+
+  // Kesintisiz 24 ardışık saatlik güncel ölçüm: ağırlıklar korunarak tahmin güncellenmeli
+  const thursdayRecords = Array.from({length:24}, (_, i) => ({
+    timestamp: new Date(mondayEnd + (72 - (23 - i)) * 3600000).toISOString(),
+    temp: 14 + Math.cos(i / 3)
+  }))
+  const okRes = await refreshForecastInputs({ records: thursdayRecords, now: thursdayNow })
+  assert.equal(okRes.refreshed, true)
+  assert.deepEqual(okRes.updatedMetrics, ['temp'])
+
+  const after = JSON.parse(fs.readFileSync(LATEST_MODEL_PATH, 'utf8'))
+  assert.deepEqual(after.models.temp.weights, mondayWeights)
+  assert.equal(getModelStatus(undefined, thursdayNow).ready, true)
+  const fc = generateForecast(6, thursdayNow)
+  assert.equal(fc.series.temp.length, 6)
+  assert.ok(Date.parse(fc.series.temp[0].timestamp) > thursdayNow)
+
+  // Veri kesilirse (2 saat sonra yeni ölçüm yok) geçmiş tahmin yayımlanmamalı
+  const outageNow = thursdayNow + 2 * 3600000
+  assert.equal(getModelStatus(undefined, outageNow).ready, false)
+  assert.deepEqual(generateForecast(6, outageNow).series, {})
+})

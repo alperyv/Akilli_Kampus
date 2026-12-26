@@ -2,6 +2,9 @@
 
 const { timingSafeEqual } = require('node:crypto');
 let syncing = false;
+let refreshing = false;
+let lastInputRefreshMs = 0;
+
 async function sync(days) {
   if (syncing) return null;
   syncing = true;
@@ -12,9 +15,22 @@ async function sync(days) {
   }
 }
 
+async function refreshInputs(now = Date.now()) {
+  if (syncing || refreshing) return null;
+  if (now - lastInputRefreshMs < 55 * 60 * 1000) return null;
+  refreshing = true;
+  try {
+    const res = await refreshForecastInputs({ now });
+    if (res && res.refreshed) lastInputRefreshMs = now;
+    return res;
+  } finally {
+    refreshing = false;
+  }
+}
+
 const http = require('node:http');
 const { generateForecast, getModelStatus } = require('./forecast.cjs');
-const { runWeeklySync } = require('./weekly_sync.cjs');
+const { runWeeklySync, refreshForecastInputs } = require('./weekly_sync.cjs');
 
 const PORT = Number(process.env.PORT || 1890);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -40,14 +56,19 @@ function readJsonBody(req) {
   });
 }
 
-// Dahili haftalık zamanlayıcı: Her Pazartesi 03:00 (TZ=Europe/Istanbul)
+// Dahili zamanlayıcı: Haftalık eğitim (Pazartesi 03:00) ve saatlik girdi yenileme (TZ=Europe/Istanbul)
+const INPUT_REFRESH_MINUTE = Math.min(59, Math.max(0, Number(process.env.INPUT_REFRESH_MINUTE ?? 5)));
 let lastRunDate = null;
+let lastRefreshHourKey = null;
 function startWeeklyScheduler() {
   setInterval(async () => {
     const now = new Date();
     const day = now.getDay(); // 1 = Pazartesi
     const hour = now.getHours();
+    const minute = now.getMinutes();
     const dateKey = now.toISOString().slice(0, 10);
+    const hourSlot = `${dateKey}T${String(hour).padStart(2, '0')}`;
+
     if (day === 1 && hour === 3 && lastRunDate !== dateKey) {
       lastRunDate = dateKey;
       console.log(`[scheduler] Haftalık veri indirme ve öz-eğitim başlatıldı (${dateKey})`);
@@ -56,6 +77,17 @@ function startWeeklyScheduler() {
         console.log('[scheduler] Tamamlandı:', JSON.stringify(res));
       } catch (err) {
         console.error('[scheduler] Hata:', err.message);
+      }
+      return;
+    }
+
+    if (minute >= INPUT_REFRESH_MINUTE && lastRefreshHourKey !== hourSlot) {
+      lastRefreshHourKey = hourSlot;
+      try {
+        const res = await refreshInputs(now.getTime());
+        if (res) console.log('[scheduler] Saatlik tahmin girdileri:', JSON.stringify(res));
+      } catch (err) {
+        console.error('[scheduler] Girdi yenileme hatası:', err.message);
       }
     }
   }, 60 * 1000);

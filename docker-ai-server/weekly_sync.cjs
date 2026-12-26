@@ -437,6 +437,115 @@ async function runWeeklySync(options = {}) {
   return result;
 }
 
+function extractContiguousTail24(records, metric, maxHourMs) {
+  const byHour = new Map();
+  for (const r of records || []) {
+    const key = hourKey(r && r.timestamp);
+    if (!key) continue;
+    const ms = Date.parse(key);
+    if (!Number.isFinite(ms) || ms > maxHourMs) continue;
+    const val = normalizeNumber(r[metric]);
+    if (val === null) continue;
+    byHour.set(ms, val);
+  }
+  if (byHour.size < 24) return null;
+  const latestMs = Math.max(...byHour.keys());
+  const values = [];
+  for (let i = 23; i >= 0; i -= 1) {
+    const ts = latestMs - i * 3600000;
+    if (!byHour.has(ts)) return null; // Eksik saat varsa kopuk seriyi köprüleme
+    values.push(Number(byHour.get(ts).toFixed(3)));
+  }
+  return { lastTimestamp: new Date(latestMs).toISOString(), lastValues24: values };
+}
+
+async function refreshForecastInputs(options = {}) {
+  const { LATEST_MODEL_PATH } = require('./train.cjs');
+  const now = Number.isFinite(options.now) ? options.now : Date.now();
+  const completedHourMs = Math.floor(now / 3600000) * 3600000;
+  const hours = Math.max(24, Number(options.hours) || 36);
+
+  if (!fs.existsSync(LATEST_MODEL_PATH)) {
+    return { refreshed: false, reason: 'no_model', updatedMetrics: [], skippedMetrics: [] };
+  }
+
+  let model;
+  try {
+    model = JSON.parse(fs.readFileSync(LATEST_MODEL_PATH, 'utf8'));
+  } catch (_) {
+    return { refreshed: false, reason: 'invalid_model', updatedMetrics: [], skippedMetrics: [] };
+  }
+  if (!model || !model.models || !Object.keys(model.models).length) {
+    return { refreshed: false, reason: 'empty_model', updatedMetrics: [], skippedMetrics: [] };
+  }
+
+  let records = options.records;
+  if (!Array.isArray(records)) {
+    const { baseUrl, token, apiMode } = loadConfig();
+    if (!token) {
+      return { refreshed: false, reason: 'missing_token', updatedMetrics: [], skippedMetrics: [] };
+    }
+    const existing = readExistingHistory();
+    const mapByHour = new Map();
+    for (const rec of existing) {
+      if (rec && rec.timestamp && rec.source !== 'simulation') {
+        mapByHour.set(rec.timestamp, { ...rec });
+      }
+    }
+    const days = Math.max(2, Math.ceil(hours / 24));
+    const [meteoRows, gasRows] = await Promise.all([
+      fetchCampusBucket(baseUrl, token, apiMode, METEO_BUCKET, days),
+      fetchCampusBucket(baseUrl, token, apiMode, GAS_BUCKET, days)
+    ]);
+    ingestCampusRows(meteoRows, mapByHour);
+    ingestCampusRows(gasRows, mapByHour);
+    records = Array.from(mapByHour.values()).sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+  }
+
+  const updatedMetrics = [];
+  const skippedMetrics = [];
+
+  for (const [metric, entry] of Object.entries(model.models)) {
+    if (!entry || !Array.isArray(entry.weights) || !entry.weights.length) {
+      skippedMetrics.push(metric);
+      continue;
+    }
+    const tail = extractContiguousTail24(records, metric, completedHourMs);
+    if (!tail) {
+      skippedMetrics.push(metric);
+      continue;
+    }
+    const prevMs = Date.parse(entry.lastTimestamp);
+    const nextMs = Date.parse(tail.lastTimestamp);
+    if (Number.isFinite(prevMs) && nextMs < prevMs) {
+      skippedMetrics.push(metric);
+      continue;
+    }
+    // Eğitilmiş ağırlıkları ve doğruluk metriklerini koruyarak yalnızca son 24 ardışık saati güncelle
+    entry.lastTimestamp = tail.lastTimestamp;
+    entry.lastValues24 = tail.lastValues24;
+    updatedMetrics.push(metric);
+  }
+
+  if (!updatedMetrics.length) {
+    return { refreshed: false, reason: 'no_contiguous_window', updatedMetrics, skippedMetrics };
+  }
+
+  const refreshedAt = new Date(now).toISOString();
+  model.inputsRefreshedAt = refreshedAt;
+  const tmpPath = `${LATEST_MODEL_PATH}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(model, null, 2), 'utf8');
+  fs.renameSync(tmpPath, LATEST_MODEL_PATH);
+  logLine(`Tahmin girdileri güncellendi (${updatedMetrics.length} parametre, ağırlıklar korundu).`);
+
+  return {
+    refreshed: true,
+    inputsRefreshedAt: refreshedAt,
+    updatedMetrics,
+    skippedMetrics
+  };
+}
+
 if (require.main === module) {
   runWeeklySync({ days: 7 })
     .then((res) => {
@@ -449,4 +558,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { runWeeklySync, METRICS, DATA_ROOT, HISTORY_PATH, CSB_DIR, WEEKLY_DIR, LOG_PATH };
+module.exports = { runWeeklySync, refreshForecastInputs, extractContiguousTail24, METRICS, DATA_ROOT, HISTORY_PATH, CSB_DIR, WEEKLY_DIR, LOG_PATH };
