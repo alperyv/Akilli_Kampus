@@ -17,6 +17,8 @@ test('Yetersiz ölçüm geçerli modeli ezmez, eski tahmin yayımlanmaz', () => 
   const train = rows => trainModel({records:rows,source:'live'})
   assert.equal(train(records.slice(0,47)).promoted,false)
   assert.equal(fs.existsSync(LATEST_MODEL_PATH),false)
+  const gap = records.filter((_,i)=>i!==40)
+  assert.equal(train(gap).promoted,false)
   assert.equal(train(records).promoted,true)
   const forecast = generateForecast(6)
   assert.equal(forecast.series.temp.length,6)

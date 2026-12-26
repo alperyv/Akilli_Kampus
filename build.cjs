@@ -36,6 +36,19 @@ for(const [clock,count] of [['00:00',1],['14:55',180],['23:55',288]]){
 }
 const [today,six]=run('fixedPeriods(endTime)')
 ctx.fixedEnd=Date.parse('2026-12-25T14:55:00+03:00')
+ctx.cameraRows=[
+ {site:'Marmaray I',_field:'walk',_value:4,_time:ctx.fixedEnd},
+ {site:'Marmaray II',_field:'walk',_value:8,_time:ctx.fixedEnd},
+ {_field:'car_cam1',_value:0,_time:ctx.fixedEnd},
+ {_field:'car_cam2',_value:'',_time:ctx.fixedEnd}
+]
+const cameras=run('mapVisionRecords(cameraRows,[fixedEnd],300000)')
+assert.equal(cameras.walk0[0],4)
+assert.equal(cameras.walk1[0],8)
+assert.equal(cameras.car0[0],0)
+assert.ok(Number.isNaN(cameras.car1[0]))
+assert.ok(Number.isNaN(run('completeCount([0,NaN])')))
+assert.equal(run('completeCount([0,0])'),0)
 ctx.fixed={records:Array.from({length:180},(_,i)=>({
  _time:ctx.fixedEnd-i*300000,site:run('sites[0]'),_field:'walk',_value:1
 }))}

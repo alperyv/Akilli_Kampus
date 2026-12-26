@@ -3,6 +3,9 @@ function Forecast(){
  const [metric,setMetric]=React.useState('temp')
  const [state,setState]=React.useState({loading:true,error:'',data:null,busy:false,syncMsg:''})
 
+ const activeHours=React.useRef(hours)
+ activeHours.current=hours
+ const activeRequest=React.useRef(null)
  const canApi=location.protocol==='http:'||location.protocol==='https:'
 
  const loadForecast=React.useCallback(async(hVal=hours)=>{
@@ -10,13 +13,18 @@ function Forecast(){
    setState(prev=>({...prev,loading:false,error:'Tahmin servisi yalnızca uygulama sunucusu (HTTP) üzerinden çalışır.'}))
    return
   }
-  setState(prev=>({...prev,loading:true,error:''}))
+  activeRequest.current?.abort()
+  const controller=new AbortController()
+  activeRequest.current=controller
+  setState(prev=>({...prev,loading:true,error:'',data:prev.data?.hours===hVal?prev.data:null}))
   try{
-   const r=await fetch('/api/ml/forecast?hours='+hVal)
+   const r=await fetch('/api/ml/forecast?hours='+hVal,{signal:controller.signal})
    const json=await r.json().catch(()=>({}))
+   if(controller.signal.aborted)return
    if(!r.ok)throw Error(json.error||('HTTP '+r.status))
    setState(prev=>({...prev,loading:false,error:'',data:json}))
   }catch(err){
+   if(controller.signal.aborted)return
    setState(prev=>({...prev,loading:false,data:null,error:err.message}))
   }
  },[hours,canApi])
@@ -24,7 +32,7 @@ function Forecast(){
  React.useEffect(()=>{
   loadForecast(hours)
   const timer=setInterval(()=>loadForecast(hours),60000)
-  return ()=>clearInterval(timer)
+  return ()=>{clearInterval(timer);activeRequest.current?.abort()}
  },[hours,loadForecast])
 
  async function triggerRetrain(){
@@ -38,11 +46,9 @@ function Forecast(){
    else if(json.trainSummary?.promoted===false)msg='Yeni model değerlendirmeyi geçemedi. Mevcut model korundu.'
    else msg=json.campusOnline
     ?'Kampüs ve ÇŞİDB verisi indirildi ('+(json.totalRecords||0)+' kayıt) ve model yeniden eğitildi.'
-    :(json.trained
-      ?'ÇŞİDB verisiyle model eğitildi ('+(json.totalRecords||0)+' kayıt). Kampüs sunucusu çevrimdışı.'
-      :'Kampüs sunucusuna şu an ulaşılamadı; mevcut model korundu.')
+    :'ÇŞİDB verisiyle model eğitildi ('+(json.totalRecords||0)+' kayıt). Kampüs sunucusu çevrimdışı.'
    setState(prev=>({...prev,busy:false,syncMsg:msg}))
-   await loadForecast(hours)
+   if(activeRequest.current&&!activeRequest.current.signal.aborted)await loadForecast(activeHours.current)
   }catch(err){
    setState(prev=>({...prev,busy:false,error:'Güncelleme hatası: '+err.message}))
   }

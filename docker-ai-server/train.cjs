@@ -103,6 +103,10 @@ function extractSeries(records, metric) {
   for (const r of records) {
     const v = r[metric];
     if (typeof v === 'number' && Number.isFinite(v)) {
+      // Lag features represent hours. Never bridge a missing observation.
+      const time = Date.parse(r.timestamp);
+      if (!Number.isFinite(time)) continue;
+      if (out.length && time - Date.parse(out.at(-1).ts) !== 3600000) out.length = 0;
       const csbVal = typeof r[`csb_${metric}`] === 'number' ? r[`csb_${metric}`] : null;
       out.push({ ts: r.timestamp, val: v, csbDelta: csbVal !== null ? (csbVal - v) : 0, csbMatched: Boolean(r.csb_matched) });
     }
