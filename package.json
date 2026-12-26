@@ -22,6 +22,7 @@
     "files": [
       "api.cjs",
       "desktop.cjs",
+      "theme-preload.cjs",
       "index.html",
       "*.js",
       "*.css",

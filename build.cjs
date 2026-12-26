@@ -1,12 +1,21 @@
 const fs=require('fs')
 const vm=require('vm')
-const ctx={location:{hash:''},document:{getElementById:()=>null},ReactDOM:{createRoot:()=>({render:()=>{}})}}
+const ctx={location:{hash:''},document:{documentElement:{dataset:{}},getElementById:()=>null},ReactDOM:{createRoot:()=>({render:()=>{}})}}
+ctx.window=ctx
 ctx.self=ctx
 vm.createContext(ctx)
 const html=fs.readFileSync(__dirname+'/index.html','utf8').replace('<link rel="stylesheet" href="panels.css">',()=>'<style>'+fs.readFileSync(__dirname+'/panels.css','utf8')+'</style>').replace(/<script src="([\w-]+.js)"><\/script>/g,(_,file)=>'<script>'+fs.readFileSync(__dirname+'/'+file,'utf8')+'</script>')
 for(const match of html.matchAll(/<script>([\s\S]*?)<\/script>/g))if(!match[1].includes("rendererPackageName"))vm.runInContext(match[1],ctx)
 const assert=require('node:assert/strict')
 const run=s=>vm.runInContext(s,ctx)
+assert.equal(ctx.document.documentElement.dataset.theme,'light')
+const storage=new Map()
+ctx.localStorage={getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)}
+run("saveTheme('dark');applyTheme(readTheme())")
+assert.equal(ctx.document.documentElement.dataset.theme,'dark')
+run("saveTheme('light');applyTheme(readTheme())")
+assert.equal(ctx.document.documentElement.dataset.theme,'light')
+assert.match(html,/--series5:/)
 const R=ctx.React
 R.useState=x=>[typeof x==='function'?x():x,()=>{}]
 R.useEffect=R.useLayoutEffect=()=>{}
@@ -26,6 +35,25 @@ function render(el){
 }
 const runProvider=run('Timeline.Provider')
 const tabs=run('tabs')
+function toggleTheme(expected){
+ const tree=run('App()')
+ const type=run('ThemeButton')
+ function findButton(el){
+  if(Array.isArray(el))return el.map(findButton).find(Boolean)
+  if(el?.type===type)return el
+  if(el?.props?.children)return findButton(el.props.children)
+ }
+ const button=findButton(tree)
+ assert.ok(button)
+ const control=button.type(button.props)
+ assert.equal(control.props.type,'button')
+ assert.equal(control.props['aria-pressed'],expected==='light')
+ control.props.onClick()
+ assert.equal(ctx.document.documentElement.dataset.theme,expected)
+ assert.equal(run('readTheme()'),expected)
+}
+toggleTheme('dark')
+toggleTheme('light')
 assert.equal(run('events.length'),32)
 const end=Math.floor(Date.now()/300000)*300000
 ctx.endTime=end
@@ -78,6 +106,7 @@ for(const [hours,,stride] of run('periods')){
   const app=run('App()')
   plots=0
   const text=render(app)
+  assert.ok(text.includes('Siyah tema'))
   assert.ok(text.includes('Simülasyon')&&text.includes(run('titles['+i+']'))&&(i===7?text.includes('Öz-eğitimli'):plots>0),'Missing page '+i)
   assert.doesNotMatch(text,/NaN|Infinity|undefined/)
  }

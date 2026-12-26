@@ -110,7 +110,7 @@ function Forecast(){
     h('button',{onClick:triggerRetrain,disabled:state.busy,className:'primary'},
      state.busy?'İndiriliyor & eğitiliyor…':'Haftalık veriyi indir & eğit'))),
   state.syncMsg&&h('div',{className:'notice'},h('b',null,'Senkronizasyon: '),state.syncMsg),
-  state.error&&h('div',{className:'notice',style:{borderColor:'#dc2626',color:'#991b1b'}},h('b',null,'Uyarı: '),state.error),
+  state.error&&h('div',{className:'notice',style:{borderColor:'#dc2626',color:'var(--error)'}},h('b',null,'Uyarı: '),state.error),
 
   h('div',{className:'row',style:{justifyContent:'space-between',alignItems:'center',gap:'12px',flexWrap:'wrap'}},
    h(SelectBar,{
@@ -197,8 +197,8 @@ function ForecastPlot({times,lines,unit}){
     const tv=min+(i/ticks)*(max-min)
     const ty=y(tv)
     return h('g',{key:i},
-     h('line',{x1:pad.l,x2:w-pad.r,y1:ty,y2:ty,stroke:'#e2eaed',strokeWidth:1}),
-     h('text',{x:pad.l-8,y:ty+4,textAnchor:'end',fontSize:11,fill:'#475569'},tv.toFixed(1)))
+     h('line',{x1:pad.l,x2:w-pad.r,y1:ty,y2:ty,stroke:'var(--grid)',strokeWidth:1}),
+     h('text',{x:pad.l-8,y:ty+4,textAnchor:'end',fontSize:11,fill:'var(--dim)'},tv.toFixed(1)))
    }),
    lines.map(line=>h('polyline',{
     key:line.label,
@@ -209,8 +209,8 @@ function ForecastPlot({times,lines,unit}){
     points:line.values.map((v,i)=>x(i).toFixed(1)+','+y(v).toFixed(1)).join(' ')
    })),
    [0,Math.floor((times.length-1)/2),times.length-1].filter((v,i,a)=>a.indexOf(v)===i).map(i=>
-    h('text',{key:i,x:x(i),y:ht-10,textAnchor:i===0?'start':i===times.length-1?'end':'middle',fontSize:11,fill:'#475569'},stamp(times[i])))),
-  h('div',{className:'row',style:{gap:'16px',marginTop:'6px',fontSize:'12px',color:'#334155'}},
+    h('text',{key:i,x:x(i),y:ht-10,textAnchor:i===0?'start':i===times.length-1?'end':'middle',fontSize:11,fill:'var(--dim)'},stamp(times[i])))),
+  h('div',{className:'row',style:{gap:'16px',marginTop:'6px',fontSize:'12px',color:'var(--ink)'}},
    lines.map(l=>h('span',{key:l.label,style:{display:'inline-flex',alignItems:'center',gap:'6px'}},
     h('span',{style:{display:'inline-block',width:'14px',height:'3px',background:l.color}}),
     l.label+(unit?' ('+unit+')':'')))))
