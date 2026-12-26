@@ -10,17 +10,17 @@ function matrix(title,columns,rows){
 }
 
 const h=React.createElement
-const tabs=['Meteoroloji','Partikül Madde','Alarm Durumları / Hava Olayları','Gazlar','Ham Değerler ve Birim Dönüşümleri','Hava Kalitesi İndeksi (Ulusal HKİ)','Kameralar']
-const titles=['Meteoroloji','Partikül madde','Hava olayları','Gazlar','Ham değerler ve birim dönüşümleri','Ulusal hava kalitesi indeksi','Kameralar']
+const tabs=['Meteoroloji','Partikül Madde','Alarm Durumları / Hava Olayları','Gazlar','Ham Değerler ve Birim Dönüşümleri','Hava Kalitesi İndeksi (Ulusal HKİ)','Kameralar','Tahmin & AI']
+const titles=['Meteoroloji','Partikül madde','Hava olayları','Gazlar','Ham değerler ve birim dönüşümleri','Ulusal hava kalitesi indeksi','Kameralar','Tahmin ve yapay zeka']
 const colors=['#007f76','#4666d4','#cf661e','#9147ba','#bc3e63','#41768d']
-const names=['M4 16a4 4 0 0 1 0-8 6 6 0 0 1 12 0 4 4 0 1 1 1 8H4M8 19l-1 2m6-2-1 2m6-2-1 2','M9 8a3 3 0 1 1-6 0 3 3 0 1 1 6 0M21 14a5 5 0 1 1-10 0 5 5 0 1 1 10 0M7 18a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0M16 4h.5','M5 10a7 7 0 0 1 14 0v4l2 3H3l2-3zM10 20q2 3 4 0','M3 8h10a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h4a3 3 0 1 1-3 3','M9 3h6M10 3v7l-6 10h16l-6-10V3M8 14h8','M4 18a10 10 0 1 1 16 0ZM12 14l5-6M6 11h1M12 6v1','M3 6h12v12H3zM15 10l6-3v10l-6-3']
+const names=['M4 16a4 4 0 0 1 0-8 6 6 0 0 1 12 0 4 4 0 1 1 1 8H4M8 19l-1 2m6-2-1 2m6-2-1 2','M9 8a3 3 0 1 1-6 0 3 3 0 1 1 6 0M21 14a5 5 0 1 1-10 0 5 5 0 1 1 10 0M7 18a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0M16 4h.5','M5 10a7 7 0 0 1 14 0v4l2 3H3l2-3zM10 20q2 3 4 0','M3 8h10a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h4a3 3 0 1 1-3 3','M9 3h6M10 3v7l-6 10h16l-6-10V3M8 14h8','M4 18a10 10 0 1 1 16 0ZM12 14l5-6M6 11h1M12 6v1','M3 6h12v12H3zM15 10l6-3v10l-6-3','M3 17l5-5 4 4 6-7 3 3M17 9h4v4']
 function icon(d,size=18){return h('svg',{width:size,height:size,viewBox:'0 0 24 24','aria-hidden':true,fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinecap:'round',strokeLinejoin:'round'},h('path',{d}))}
 const periods=[[1,'1 sa',1],[6,'6 sa',1],[24,'24 sa',1],[168,'7 gün',12],[720,'30 gün',48]]
 const step=300000
 const fmt=(n,d=2)=>Number.isFinite(n)?n.toLocaleString('tr-TR',{maximumFractionDigits:d}):'—'
 const stamp=(t,date=true)=>new Date(t).toLocaleString('tr-TR',{timeZone:'Europe/Istanbul',...(date?{day:'2-digit',month:'2-digit'}:{}),hour:'2-digit',minute:'2-digit'})
-const sum=a=>a.reduce((n,v)=>n+v,0)
-const avg=a=>sum(a)/a.length
+const sum=a=>a.reduce((n,v)=>n+(Number.isFinite(v)?v:0),0)
+const avg=a=>{const v=a.filter(Number.isFinite);return v.length?sum(v)/v.length:NaN}
 const last=a=>a.at(-1)
 const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v))
 const gases=[['O₃','Ozon',47.998],['NO₂','Azot dioksit',46.006],['SO₂','Kükürt dioksit',64.066],['CO','Karbonmonoksit',28.01],['CO₂','Karbondioksit',44.01]]
@@ -102,23 +102,28 @@ function SelectBar({items,choice,change}){
  return h('div',{className:'switches'},items.map((item,i)=>h('button',{key:item,'aria-pressed':i===choice,onClick:()=>change(i)},item)))
 }
 function Bars({rows,max}){
- const top=max||Math.max(0,...rows.map(r=>r[1]))||1
+ const vals=rows.map(r=>r[1]).filter(Number.isFinite)
+ const top=max||Math.max(0,...vals)||1
  return h('div',{className:'bars'},rows.map(([label,value,color=0,detail])=>
-  h('div',{key:label},h('span',null,label),h('div',{className:'rail'},h('i',{style:{background:colors[color],width:100*value/top+'%'}})),h('b',null,detail??fmt(value)))))
+  h('div',{key:label},h('span',null,label),h('div',{className:'rail'},h('i',{style:{background:colors[color],width:(Number.isFinite(value)?Math.max(0,100*value/top):0)+'%'}})),h('b',null,detail??fmt(value)))))
 }
 function spark(a,color){
- const lo=Math.min(...a),hi=Math.max(...a)
- const pts=a.map((v,i)=>[i*160/(a.length-1||1),hi===lo?14:26-23*(v-lo)/(hi-lo)].join(',')).join(' ')
+ const valid=a.filter(Number.isFinite)
+ if(!valid.length)return h('svg',{viewBox:'0 0 160 30',preserveAspectRatio:'none',className:'spark','aria-hidden':true})
+ const lo=Math.min(...valid),hi=Math.max(...valid)
+ const pts=valid.map((v,i)=>[i*160/(valid.length-1||1),hi===lo?14:26-23*(v-lo)/(hi-lo)].join(',')).join(' ')
  return h('svg',{viewBox:'0 0 160 30',preserveAspectRatio:'none',className:'spark','aria-hidden':true},
  h('polygon',{points:'0,30 '+pts+' 160,30',fill:color,opacity:.09}),
  h('polyline',{points:pts,fill:'none',stroke:color,strokeWidth:1.7,vectorEffect:'non-scaling-stroke',strokeLinejoin:'round'}))
 }
 function Metrics({rows}){
  return h('div',{className:'metrics',style:{'--count':rows.length}},rows.map(([name,a,unit,color=0,note,value,d=2])=>{
-  const diff=last(a)-a[0]
- const trend=fmt(Math.abs(diff),d)==='0'?'Net değişim yok':(diff>0?'↑ +':'↓ −')+fmt(Math.abs(diff),d)+' '+unit
+  const valid=a.filter(Number.isFinite)
+  const latest=valid.length?valid.at(-1):NaN
+  const diff=valid.length>1?latest-valid[0]:NaN
+  const trend=!Number.isFinite(diff)?'Ölçüm bekleniyor':fmt(Math.abs(diff),d)==='0'?'Net değişim yok':(diff>0?'↑ +':'↓ −')+fmt(Math.abs(diff),d)+' '+unit
   return h('section',{key:name},h('div',{className:'metricLabel'},h('i',{style:{background:colors[color]}}),name),
-   h('strong',null,value??fmt(last(a),d),h('small',null,' '+unit)),spark(a,colors[color]),h('small',{title:note??'İlk değere göre net değişim'},note??trend))
+   h('strong',null,value??fmt(latest,d),h('small',null,' '+unit)),spark(a,colors[color]),h('small',{title:note??'İlk değere göre net değişim'},note??trend))
  }))
 }
 function Chart({title,lines,unit='',bars=false,digits=2,zero=false,threshold,ceiling,caption,integer=false}){
@@ -129,15 +134,18 @@ function Chart({title,lines,unit='',bars=false,digits=2,zero=false,threshold,cei
  const [focus,setFocus]=React.useState(false)
  const [width,setWidth]=React.useState(480)
  const frame=React.useRef(null),modal=React.useRef(null)
- React.useLayoutEffect(()=>{
-  const obs=new ResizeObserver(([entry])=>setWidth(Math.max(220,Math.round(entry.contentRect.width))))
-  obs.observe(frame.current)
-  return ()=>obs.disconnect()
- },[expanded])
- React.useLayoutEffect(()=>{if(expanded)modal.current.showModal()},[expanded])
  const shown=lines.filter((l,i)=>!hidden.includes(i))
  const visible=shown.length?shown:lines
  const all=visible.flatMap(l=>l.values).filter(Number.isFinite)
+ const hasData=all.length>0
+ React.useLayoutEffect(()=>{
+  if(!frame.current)return
+  const obs=new ResizeObserver(([entry])=>setWidth(Math.max(220,Math.round(entry.contentRect.width))))
+  obs.observe(frame.current)
+  return ()=>obs.disconnect()
+ },[expanded,hasData])
+ React.useLayoutEffect(()=>{if(expanded&&modal.current)modal.current.showModal()},[expanded])
+ if(!hasData)return h('section',{className:'panel graph'},h('div',{className:'chartHeader'},h('h2',null,title,unit&&h('small',null,unit))),h('p',null,'Bu aralıkta ölçüm bulunamadı.'))
  const low=Math.min(...all),high=Math.max(...all)
  const pad=high===low?Math.abs(low)*.08||1:(high-low)*.09
  const min=bars||zero?0:low>=0?Math.max(0,low-pad):low-pad
@@ -146,12 +154,12 @@ function Chart({title,lines,unit='',bars=false,digits=2,zero=false,threshold,cei
  const increment=Math.max(1,Math.ceil(magnitude*[1,1.5,2,2.5,3,4,5,6,8,10].find(n=>n*magnitude>=peak/4)))
  const max=ceiling??(integer?4*increment:peak)
  const height=expanded?Math.max(220,window.innerHeight*.61):width>770?222:184
- const axisDigits=Math.max(digits,Math.ceil(-Math.log10((max-min)/4)))
+ const axisDigits=Math.max(digits,Math.ceil(-Math.log10(Math.max(1e-9,(max-min)/4))))
  const label=v=>Math.abs(v)>=10000?fmt(v/1000,1)+' bin':fmt(v,axisDigits)
  const marks=Array.from({length:5},(_,i)=>min+(max-min)*i/4)
  const left=Math.max(...marks.map(v=>label(v).length))*7.4+14
  const right=width-10,bottom=height-28,top=11,inner=right-left
- const dx=inner/(bars?times.length:times.length-1)
+ const dx=inner/(bars?Math.max(1,times.length):Math.max(1,times.length-1))
  const x=i=>left+dx*(i+(bars ? .5 : 0)),y=v=>bottom-(v-min)*(bottom-top)/(max-min)
  const tickCount=Math.min(times.length,Math.max(2,Math.floor(inner/(hours>24?112:66))+1))
  const at=cursor??times.length-1
@@ -161,7 +169,7 @@ function Chart({title,lines,unit='',bars=false,digits=2,zero=false,threshold,cei
   hide(hidden.includes(i)?hidden.filter(j=>j!==i):visible.length===1?[]:[...hidden,i])
  }
  const body=h(React.Fragment,null,
-  h('div',{className:'chartHeader'},h('h2',null,title,unit&&h('small',null,unit)),expanded&&h('span',{className:'badge'},'Simülasyon'),
+  h('div',{className:'chartHeader'},h('h2',null,title,unit&&h('small',null,unit)),expanded&&h('span',{className:data.live?'badge live':'badge'},data.live?'Canlı':'Simülasyon'),
    h('button',{className:'enlarge',title:expanded?'Kapat':'Grafiği büyüt','aria-label':expanded?'Kapat':title+' grafiğini büyüt',onClick:()=>{leave();expanded?modal.current.close():expand(true)}},icon(expanded?'M6 6l12 12M6 18L18 6':'M4 10V4h6M14 4h6v6M20 14v6h-6M10 20H4v-6',16))),
   h('div',{className:'legend'},lines.map(({label,values,color},i)=>h('button',{key:label,disabled:lines.length===1,'aria-pressed':!hidden.includes(i),onClick:()=>toggle(i)},
    h('i',{style:{background:color}}),label,h('b',null,fmt(values[at],digits)))),h('small',null,cursor==null?'Son değer':stamp(times[at]))),
@@ -176,11 +184,12 @@ function Chart({title,lines,unit='',bars=false,digits=2,zero=false,threshold,cei
     }),
     threshold!=null&&h('path',{stroke:'#cc7923',strokeDasharray:'5 3',d:'M'+left+' '+y(threshold)+'H'+right}),
     visible.map(({values,color,label},j)=>{
-     const path=values.map((v,i)=>(i?'L':'M')+x(i).toFixed(2)+' '+y(v).toFixed(2)).join('')
-     return h('g',{key:label},bars?h('path',{d:values.map((v,i)=>'M'+(x(i)+dx*.82*((j+.5)/visible.length-.5))+' '+bottom+'V'+y(v)).join(''),stroke:color,strokeWidth:Math.max(.55,dx*.76/visible.length)}):
-      h(React.Fragment,null,visible.length===1&&h('path',{d:path+'V'+bottom+'H'+left+'Z',fill:color,opacity:.08}),
-       h('path',{d:path,fill:'none',stroke:color,strokeLinejoin:'round',strokeLinecap:'round',strokeWidth:2.1})),
-      !bars&&h('circle',{cx:x(at),cy:y(values[at]),r:4,fill:color,stroke:'white',strokeWidth:1.5}))
+     let open=false
+     const path=values.map((v,i)=>{if(!Number.isFinite(v)){open=false;return''}const cmd=open?'L':'M';open=true;return cmd+x(i).toFixed(2)+' '+y(v).toFixed(2)}).join('')
+     return h('g',{key:label},bars?h('path',{d:values.map((v,i)=>Number.isFinite(v)?'M'+(x(i)+dx*.82*((j+.5)/visible.length-.5))+' '+bottom+'V'+y(v):'').join(''),stroke:color,strokeWidth:Math.max(.55,dx*.76/visible.length)}):
+      h(React.Fragment,null,visible.length===1&&path&&h('path',{d:path+'V'+bottom+'H'+left+'Z',fill:color,opacity:.08}),
+       path&&h('path',{d:path,fill:'none',stroke:color,strokeLinejoin:'round',strokeLinecap:'round',strokeWidth:2.1})),
+      !bars&&Number.isFinite(values[at])&&h('circle',{cx:x(at),cy:y(values[at]),r:4,fill:color,stroke:'white',strokeWidth:1.5}))
     }),
     cursor!=null&&h('path',{stroke:'#4c6977',strokeDasharray:'3 3',d:'M'+x(at)+' '+top+'V'+bottom})),
    focus&&cursor!=null&&h('div',{className:'tooltip',style:x(at)>width/2?{right:width-x(at)+8}:{left:x(at)+8}},h('b',null,stamp(times[at])),
@@ -190,8 +199,10 @@ function Chart({title,lines,unit='',bars=false,digits=2,zero=false,threshold,cei
 }
 function chart(title,unit,lines,options={}){return h(Chart,{key:title,title,unit,lines,...options})}
 function stats(title,rows){
- return matrix(title,['Ölçüm','Birim','Minimum','Ortalama','Maksimum','Son','Zaman içindeki değişim'],rows.map(([name,a,unit,c=0])=>
-  [name,unit,...[Math.min(...a),avg(a),Math.max(...a),last(a)].map(v=>fmt(v,unit==='ppm'?5:unit==='kg/m³'?3:2)),spark(a,colors[c])]))
+ return matrix(title,['Ölçüm','Birim','Minimum','Ortalama','Maksimum','Son','Zaman içindeki değişim'],rows.map(([name,a,unit,c=0])=>{
+  const v=a.filter(Number.isFinite)
+  return [name,unit,...[v.length?Math.min(...v):NaN,avg(a),v.length?Math.max(...v):NaN,last(v)].map(x=>fmt(x,unit==='ppm'?5:unit==='kg/m³'?3:2)),spark(a,colors[c])]
+ }))
 }
 
 

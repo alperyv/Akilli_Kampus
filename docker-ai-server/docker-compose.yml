@@ -1,0 +1,15 @@
+services:
+  akilli-kampus-ai:
+    build: .
+    container_name: akilli-kampus-ai
+    restart: unless-stopped
+    ports:
+      - "1890:1890"
+    env_file:
+      - .env
+    environment:
+      - TZ=Europe/Istanbul
+      - PORT=1890
+      - DATA_DIR=/app/data
+    volumes:
+      - ./kayıtlar:/app/data

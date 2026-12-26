@@ -3,12 +3,12 @@ const weatherFields=[
  ['Rüzgâr hızı','wind','m/s','ruzgar_hizi'],['Yağış şiddeti','rain','mm/sa','yagis_siddeti'],['Aydınlık','light','lx','isik'],
  ['Yön','dir','°','ruzgar_yonu'],['Hamle','gust','m/s','maks_ruzgar_hizi'],['En düşük hız','low','m/s','min_ruzgar_hizi'],
  ['En düşük yön','minDir','°','min_ruzgar_yonu'],['En yüksek yön','maxDir','°','maks_ruzgar_yonu'],
- ['Deniz seviyesi basıncı','sea','hPa'],['Çiy noktası','dew','°C'],['Hissedilen','feel','°C'],
- ['Buhar basıncı','vapor','hPa'],['Doygun buhar basıncı','sat','hPa'],['Karışım oranı','ratio','g/kg'],
- ['Özgül nem','specific','g/kg'],['Hava yoğunluğu','density','kg/m³'],['Rüzgâr u','u','m/s'],['Rüzgâr v','v','m/s']]
+ ['Deniz seviyesi basıncı','sea','hPa','slp_qnh'],['Çiy noktası','dew','°C','ciy_noktasi_td'],['Hissedilen','feel','°C','hissedilen_sicaklik'],
+ ['Buhar basıncı','vapor','hPa','gercek_buhar_ea'],['Doygun buhar basıncı','sat','hPa','doygun_buhar_es'],['Karışım oranı','ratio','g/kg','karisim_orani_w'],
+ ['Özgül nem','specific','g/kg','ozgul_nem_q'],['Hava yoğunluğu','density','kg/m³','hava_yogunlugu_rho'],['Rüzgâr u','u','m/s','ruzgar_u'],['Rüzgâr v','v','m/s','ruzgar_v']]
 function Weather({data:d}){
  const fields=weatherFields.map(([name,k,unit],i)=>[name,d[k],unit,[0,1,2,3,4,5,0,2,1,1,2,1,1,2,0,1,0,1,0,0,1][i]])
- const dir=last(d.dir),bearing=['K','KD','D','GD','G','GB','B','KB'][Math.round(dir/45)%8]
+ const dir=last(d.dir.filter(Number.isFinite)),bearing=Number.isFinite(dir)?['K','KD','D','GD','G','GB','B','KB'][Math.round(dir/45)%8]:'—'
  const field=k=>{const [n,a,,c]=fields[weatherFields.findIndex(f=>f[1]===k)];return series(n,a,c)}
  const graph=(title,unit,keys,opt)=>chart(title,unit,keys.map(field),opt)
  return h(React.Fragment,null,h(Metrics,{rows:fields.slice(0,6)}),
@@ -48,7 +48,8 @@ function ApiReadings({hours}){
  return h(React.Fragment,null,h('button',{onClick:()=>{set(null);toggle(!open)}},open?'Bağlantıyı durdur':'Yerel ölçümleri getir'),
  open&&h('p',null,result?.error||(!result?'Bağlanılıyor…':'Yerel API · Ölçümler simülasyondan bağımsızdır.')),
  result?.data&&matrix('İstasyon verileri',['Ölçüm','Son zaman','Son değer','Birim','Geçmiş'],weatherFields.filter(f=>f[3]).map(([name,,unit,k])=>{
-  const values=result.data[k]||[],point=last(values)
+  const scale=(k==='karisim_orani_w'||k==='ozgul_nem_q')?1000:1
+  const values=(result.data[k]||[]).map(([t,v])=>[t,v*scale]),point=last(values)
   return [name,point?stamp(point[0]):'—',point?.[1],unit,point?spark(values.map(v=>v[1]),colors[0]):'—']
  })))
 }

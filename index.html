@@ -4,44 +4,172 @@
 <title>Akıllı Kampüs izleme arayüzü</title><link rel="stylesheet" href="panels.css">
 </head><body><div id="root"></div>
 <script src="react.js"></script><script src="react-dom.js"></script>
-<script src="Station.js"></script><script src="Weather.js"></script>
-<script src="Panels.js"></script><script src="Movement.js"></script>
+<script src="Station.js"></script><script src="LiveData.js"></script>
+<script src="Weather.js"></script><script src="Panels.js"></script>
+<script src="Movement.js"></script><script src="Forecast.js"></script>
 <script>
 function View({page,data}){
  const [selection,pick]=React.useState(null)
  const cursor=selection?.data===data?selection.index:null
  const setCursor=React.useCallback(index=>pick(prev=>index==null?null:prev?.index===index&&prev.data===data?prev:{index,data}),[data])
- const Screen=[Weather,Dust,Alarms,Gases,Conversion,Air,Movement][page]
+ const Screen=[Weather,Dust,Alarms,Gases,Conversion,Air,Movement,Forecast][page]
  return h(Timeline.Provider,{value:{data,cursor,setCursor}},h(Screen,{data}))
 }
+function AuthGate({onSuccess,onDemo}){
+ const [username,setUser]=React.useState('')
+ const [password,setPass]=React.useState('')
+ const [error,setError]=React.useState('')
+ const [busy,setBusy]=React.useState(false)
+
+ async function submit(e){
+  e.preventDefault()
+  setError('')
+  setBusy(true)
+  try{
+   const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password})})
+   const json=await r.json().catch(()=>({}))
+   if(!r.ok)throw Error(json.error||('HTTP '+r.status))
+   onSuccess(json)
+  }catch(err){
+   setError(err.message)
+  }finally{
+   setBusy(false)
+  }
+ }
+
+ return h('div',{className:'authGate'},
+  h('form',{className:'authCard',onSubmit:submit},
+   h('div',{className:'brand',style:{color:'#102f3f'}},icon('M2 15L8 4l5 9 4-7 5 9M2 20q5-4 10-1t10-1',26),'Akıllı Kampüs'),
+   h('h2',null,'Canlı Veri Girişi'),
+   h('p',null,'Canlı istasyon verilerine erişmek için yönetici kullanıcı adı ve şifrenizle giriş yapın.'),
+   error&&h('div',{className:'authError'},error),
+   h('label',null,'Kullanıcı adı',h('input',{type:'text',required:true,autoComplete:'username',value:username,onChange:e=>setUser(e.target.value)})),
+   h('label',null,'Şifre',h('input',{type:'password',required:true,autoComplete:'current-password',value:password,onChange:e=>setPass(e.target.value)})),
+   h('div',{className:'authActions'},
+    h('button',{type:'button',onClick:onDemo},'Simülasyon ile aç'),
+    h('button',{type:'submit',className:'primary',disabled:busy},busy?'Bekleyin…':'Giriş yap'))))
+}
 function App(){
+ const canLive=location.protocol==='http:'||location.protocol==='https:'
  const hash=decodeURI(location.hash.slice(1)).split('|')
  const [page,set]=React.useState(Math.max(0,tabs.indexOf(hash[0]==='İzleme İstasyonu Kamera Verileri V2'?'Kameralar':hash[0])))
  const [hours,change]=React.useState(periods.some(p=>p[0]===+hash[1])?+hash[1]:24)
+ const [mode,setMode]=React.useState(canLive?'live':'sim')
  const [wall,setWall]=React.useState(false)
  const [end,update]=React.useState(()=>Math.floor(Date.now()/step)*step)
+ const [auth,setAuth]=React.useState({checked:!canLive,configured:false,authenticated:false,hasToken:false,username:null,apiUrl:'',apiMode:'flux'})
+ const [liveState,setLive]=React.useState({status:'idle',payload:null,errors:[],updatedAt:null})
+
  React.useEffect(()=>{
   const timer=setInterval(()=>update(Math.floor(Date.now()/step)*step),15000)
   return ()=>clearInterval(timer)
  },[])
- const data=React.useMemo(()=>simulation(hours,end),[hours,end])
+
+ React.useEffect(()=>{
+  if(!canLive)return
+  fetch('/api/auth/status').then(r=>r.json()).then(json=>{
+   setAuth({checked:true,...json})
+  }).catch(()=>{
+   setAuth(prev=>({...prev,checked:true}))
+  })
+ },[canLive])
+
+ React.useEffect(()=>{
+  if(mode!=='live'||!canLive||!auth.authenticated)return
+  let timer
+  const controller=new AbortController()
+  async function fetchSource(path){
+   const r=await fetch(path+'?hours='+hours,{signal:controller.signal})
+   const json=await r.json().catch(()=>({}))
+   if(r.status===401){
+    setAuth(prev=>({...prev,authenticated:false,username:null}))
+    throw Error(json.error||'Oturum süresi doldu')
+   }
+   if(!r.ok)throw Error(json.error||('HTTP '+r.status))
+   return json
+  }
+  async function load(){
+   setLive(prev=>({...prev,status:prev.payload?'refreshing':'loading'}))
+   const [w,a,m]=await Promise.allSettled([
+    fetchSource('/api/weather'),
+    fetchSource('/api/air-quality'),
+    fetchSource('/api/movement')
+   ])
+   if(controller.signal.aborted)return
+   const errors=[]
+   if(w.status==='rejected')errors.push('Meteoroloji: '+w.reason.message)
+   if(a.status==='rejected')errors.push('Gaz/HKİ: '+a.reason.message)
+   if(m.status==='rejected')errors.push('Kamera: '+m.reason.message)
+   const payload={
+    weather:w.status==='fulfilled'?w.value:null,
+    air:a.status==='fulfilled'?a.value:null,
+    movement:m.status==='fulfilled'?m.value:null
+   }
+   const hasAny=Boolean(payload.weather||payload.air||payload.movement)
+   setLive({
+    status:hasAny?(errors.length?'partial':'ok'):'error',
+    payload,
+    errors,
+    updatedAt:hasAny?Date.now():null
+   })
+   timer=setTimeout(load,60000)
+  }
+  load()
+  return ()=>{clearTimeout(timer);controller.abort()}
+ },[hours,mode,canLive,auth.authenticated])
+
+ async function logout(){
+  await fetch('/api/logout',{method:'POST'}).catch(()=>{})
+  setAuth(prev=>({...prev,authenticated:false,username:null}))
+  setLive({status:'idle',payload:null,errors:[],updatedAt:null})
+ }
+
+ const data=React.useMemo(()=>
+  mode==='live'&&canLive&&auth.authenticated
+   ?buildLiveData(hours,end,liveState.payload)
+   :simulation(hours,end)
+ ,[hours,end,mode,canLive,auth.authenticated,liveState.payload])
+
+ const badgeInfo=mode!=='live'||!canLive
+  ?{cls:'badge',text:'Simülasyon',title:'Örnek veriler · Canlı ölçüm içermez'}
+  :liveState.status==='loading'
+   ?{cls:'badge',text:'Yükleniyor…',title:'Sunucudan canlı veriler alınıyor'}
+   :liveState.status==='ok'||liveState.status==='refreshing'
+    ?{cls:'badge live',text:'Canlı',title:'Son güncelleme: '+(liveState.updatedAt?stamp(liveState.updatedAt):'—')}
+    :liveState.status==='partial'
+     ?{cls:'badge',text:'Kısmi canlı',title:liveState.errors.join(' · ')}
+     :{cls:'badge error',text:'Bağlantı yok',title:liveState.errors.join(' · ')||'REST API yanıt vermiyor'}
+
  const route=(p,t)=>'#'+encodeURI(tabs[p]+'|'+t)
  function go(p,t){set(p);change(t);history.replaceState(null,'',route(p,t));window.scrollTo(0,0)}
- const labels=['Meteoroloji','Partikül madde','Hava olayları','Gazlar','Ham değerler','Ulusal HKİ','Kameralar']
+ const labels=['Meteoroloji','Partikül madde','Hava olayları','Gazlar','Ham değerler','Ulusal HKİ','Kameralar','Tahmin & AI']
+ const showAuth=canLive&&mode==='live'&&auth.checked&&!auth.authenticated
+
  return h('div',{className:wall?'app wall':'app'},
+ showAuth&&h(AuthGate,{
+  auth,
+  onSuccess:res=>setAuth(prev=>({...prev,configured:true,authenticated:true,username:res.username,hasToken:res.hasToken})),
+  onDemo:()=>setMode('sim')
+ }),
  h('aside',null,h('header',null,h('div',{className:'brand'},icon('M2 15L8 4l5 9 4-7 5 9M2 20q5-4 10-1t10-1',29),h('div',null,'Akıllı Kampüs ',h('small',null,'izleme arayüzü'))),h('span',null,'Gebze İstasyonu')),
  h('nav',null,labels.map((t,i)=>h('button',{key:t,'aria-current':i===page?'page':undefined,onClick:()=>go(i,hours)},icon(names[i],19),t))),
- h('footer',null,h('b',null,'GTÜ'),h('small',null,'Gebze Teknik Üniversitesi'))),
+ h('footer',null,h('b',null,'GTÜ'),h('small',null,auth.authenticated?'Oturum: '+auth.username:'Gebze Teknik Üniversitesi'))),
  h('main',null,h('div',{className:'row hero'},h('h1',null,titles[page]),
- h('div',{className:'row actions'},h('button',{onClick:()=>setWall(!wall)},icon('M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5'),wall?'Çalışma görünümü':'Büyük ekran'),
- h('button',{onClick:()=>window.open(route(page,hours),'_blank','width=1140,height=780')},icon('M14 4h6v6M20 4L10 14M10 5H4v15h15v-6'),'Ayrı pencere'))),
- h('div',{className:'row toolbar'},h('div',{className:'meta'},h('span',{className:'badge',title:'Örnek veriler · Canlı ölçüm içermez'},'Simülasyon'),h('span',null,stamp(end-hours*3600000)+' – '+stamp(end)+' · İstanbul'),h('span',{className:'granularity'},' / '+{1:'5 dk',12:'1 sa',48:'4 sa'}[data.stride])),
+ h('div',{className:'row actions'},
+  canLive&&h(SelectBar,{items:['Canlı','Simülasyon'],choice:mode==='live'?0:1,change:i=>setMode(i===0?'live':'sim')}),
+  canLive&&auth.authenticated&&h('button',{onClick:logout},'Çıkış'),
+  h('button',{onClick:()=>setWall(!wall)},icon('M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5'),wall?'Çalışma görünümü':'Büyük ekran'),
+  h('button',{onClick:()=>window.open(route(page,hours),'_blank','width=1140,height=780')},icon('M14 4h6v6M20 4L10 14M10 5H4v15h15v-6'),'Ayrı pencere'))),
+ h('div',{className:'row toolbar'},h('div',{className:'meta'},
+  h('span',{className:badgeInfo.cls,title:badgeInfo.title},badgeInfo.text),
+  h('span',null,stamp(data.times[0]??(end-hours*3600000))+' – '+stamp(data.end)+' · İstanbul'),
+  h('span',{className:'granularity'},' / '+{1:'5 dk',12:'1 sa',48:'4 sa'}[data.stride])),
  h(SelectBar,{items:periods.map(p=>p[1]),choice:periods.findIndex(p=>p[0]===hours),change:i=>go(page,periods[i][0])})),
+ mode==='live'&&canLive&&auth.authenticated&&liveState.errors.length>0&&h('div',{className:'notice'},
+  h('b',null,'API bağlantı uyarısı'),
+  '  ·  '+liveState.errors.join('  |  ')),
  h(View,{key:page,page,data}),
- h('footer',null,'Gebze İstasyonu · Simülasyon · '+(page===6?'Geçişler her aralık için toplanır.':page===2?'Olaylar örnek senaryolardır.':'Her zaman aralığının son örneği gösterilir.')),
- h('dialog',{id:'cameras'},h('h2',null,'Kameralar · Geliştirici ekip'),h('p',null,'Canlı görüntülere yalnızca geliştirici ekip erişebilir.'),h('p',null,'Simülasyonda giriş ve kamera bağlantısı kapalı.'),h('button',{onClick:()=>document.getElementById('cameras').close()},'Kapat'))))
+ h('footer',null,'Gebze İstasyonu · '+(mode==='live'&&canLive?'Canlı REST API':'Simülasyon')+' · '+(page===6?'Geçişler her aralık için toplanır.':page===2?'Olay kuralları henüz canlı kaynağa bağlanmadı.':'Her zaman aralığının son örneği gösterilir.'))))
 }
 ReactDOM.createRoot(document.getElementById('root')).render(h(App))
 </script></body></html>
-
-

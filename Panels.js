@@ -8,7 +8,7 @@ function Dust({data:d}){
  Box('Boyutlara göre karşılaştırma',h(SelectBar,{items:['Min.','Ort.','Maks.','Son'],choice:mode,change:set}),
  h(Bars,{rows:rows.map(([n,a,,c])=>[n,[Math.min(...a),avg(a),Math.max(...a),last(a)][mode],c])}),h('small',null,mass+' · TSP, toplam askıda partikül maddedir.'))),
  Split(chart('Toplam askıda partikül madde',mass,[lines[3]]),
- chart('İnce partikül payı','%',[series('PM2.5 / PM10',d.pm25.map((v,i)=>100*v/d.pm10[i]),1)],{digits:1})),
+ chart('İnce partikül payı','%',[series('PM2.5 / PM10',d.pm25.map((v,i)=>d.pm10[i]>0?100*v/d.pm10[i]:NaN),1)],{digits:1})),
  stats('Partikül özeti',rows))
 }
 function Gases({data:d}){
@@ -17,7 +17,7 @@ function Gases({data:d}){
  const rows=gases.map(([n,label],i)=>[n+' · '+label,d[key+i],unit,i,null,null,mode===2?5:2])
  const lines=rows.map(([name,a],i)=>series(gases[i][0],a,i))
  const precision={digits:mode===2?5:2}
- const change=a=>fmt((last(a)/a[0]-1)*100)+' %'
+ const change=a=>Number.isFinite(a[0])&&a[0]!==0&&Number.isFinite(last(a))?fmt((last(a)/a[0]-1)*100)+' %':'—'
  return h(React.Fragment,null,h(SelectBar,{items:['Anlık sıcaklık ve basınç','Normal şartlar (NŞA)','Ham ppm'],choice:mode,change:set}),h(Metrics,{rows}),
  chart('Ozon, azot dioksit ve kükürt dioksit',unit,lines.slice(0,3),precision),
  Split(chart('Karbonmonoksit',unit,[lines[3]],precision),chart('Karbondioksit',unit,[lines[4]],precision)),
@@ -28,7 +28,7 @@ function Gases({data:d}){
 function Conversion({data:d}){
  const [i,set]=React.useState(0)
  const ppm=d['ppm'+i],pt=d['pt'+i],std=d['std'+i],line=d['line'+i]
- const delta=(a,b)=>a.map((n,j)=>100*(n/b[j]-1))
+ const delta=(a,b)=>a.map((n,j)=>Number.isFinite(n)&&Number.isFinite(b[j])&&b[j]!==0?100*(n/b[j]-1):NaN)
  const rows=[['Ham sensör',ppm,'ppm',0,gases[i][1],null,5],['Anlık P-T',pt,mass,1,fmt(last(d.temp))+' °C · '+fmt(last(d.pressure))+' hPa'],['Normal şartlar',std,mass,2,'0 °C · 1.013,25 hPa'],['Anlık / NŞA farkı',delta(pt,std),'%',3]]
  return h(React.Fragment,null,h(SelectBar,{items:gases.map(g=>g[0]),choice:i,change:set}),h(Metrics,{rows}),
  Split(chart(gases[i][0]+' · Ham sensör','ppm',[series('Ham ölçüm',ppm)],{digits:i===4?2:5}),
@@ -45,7 +45,7 @@ function Conversion({data:d}){
 function Air({data:d}){
  const bands=['İyi','Orta','Hassas','Sağlıksız','Kötü','Tehlikeli']
  const limits=[0,51,101,151,201,301,501],palette=['#219269','#e2b82d','#eb853a','#d34b48','#91469d','#753246']
- const band=n=>limits.findIndex(v=>v>n)-1
+ const band=n=>{if(!Number.isFinite(n))return 0;const i=limits.findIndex(v=>v>n);return i===-1?bands.length-1:Math.max(0,i-1)}
  const index=band(last(d.hki))
  const parts=['PM10','O₃','NO₂','SO₂','CO'].map((k,i)=>series(k,d['idx'+i],i))
  const rows=[['Ulusal HKİ',d.hki,'',0,bands[index]],['NŞA',d.norm,'HKİ',1],['PM2.5',d.pm25,mass,2],['PM10',d.pm10,mass,3]]
