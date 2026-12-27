@@ -4,7 +4,7 @@ const path = require('node:path')
 const crypto = require('node:crypto')
 
 const DEFAULT_API_URL = process.env.CAMPUS_API_URL || 'http://10.1.52.69:1880/api/v1/admin'
-const DEFAULT_API_MODE = (process.env.CAMPUS_API_MODE || 'flux').toLowerCase() // 'flux' | 'json'
+const DEFAULT_API_MODE = (process.env.CAMPUS_API_MODE || 'admin').toLowerCase() // 'admin' | 'flux' | 'json'
 const DEFAULT_ADMIN_USER = 'uteizleme'
 const DEFAULT_ADMIN_SALT = '96ce7f91e519deecd66384285b8f57b7'
 const DEFAULT_ADMIN_HASH = '645129764713eca00373c5990f8f27d2a0bce2b59a239facbe498681c88ff6600c1e1c18259b3d28d4de6a6e80fea174c9e48297b1c1a06bebc03a7c72731fa8'
@@ -136,8 +136,12 @@ function getEffectiveConfig() {
   const envUser = process.env.CAMPUS_ADMIN_USER || ''
   const envPass = process.env.CAMPUS_ADMIN_PASS || ''
   const apiUrl = process.env.CAMPUS_API_URL || stored.apiUrl || DEFAULT_API_URL
-  const apiMode = (process.env.CAMPUS_API_MODE || stored.apiMode || DEFAULT_API_MODE).toLowerCase()
-  const token = process.env.CAMPUS_API_TOKEN || process.env.TANSU_INFLUX_TOKEN || stored.token || ''
+  const rawApiMode = (process.env.CAMPUS_API_MODE || stored.apiMode || '').toLowerCase()
+  const isNodeRedAdmin = /\/api\/v1\/admin(?:\/|$)/i.test(apiUrl)
+  const apiMode = (isNodeRedAdmin && rawApiMode !== 'flux-direct')
+    ? 'admin'
+    : (rawApiMode || DEFAULT_API_MODE)
+  const token = process.env.CAMPUS_API_TOKEN || process.env.SUPER_ADMIN_API_KEY || process.env.TANSU_INFLUX_TOKEN || stored.token || stored.SUPER_ADMIN_API_KEY || ''
   const org = process.env.CAMPUS_INFLUX_ORG || process.env.TANSU_INFLUX_ORG || stored.org || ''
   const username = envUser || DEFAULT_ADMIN_USER
   const salt = DEFAULT_ADMIN_SALT
@@ -327,7 +331,84 @@ function pushPoint(bucketObj, key, rawTime, rawValue) {
   }
 }
 
+const ADMIN_DOMAINS = {
+  [BUCKETS.weather]: 'meteo',
+  [BUCKETS.gas]: 'gas',
+  [BUCKETS.vision]: 'vision',
+  [BUCKETS.lightingInfo]: 'zhaga_bilgi',
+  [BUCKETS.lightingPower]: 'zhaga_elektrik'
+}
+
+function getAdminQueryWindow(hours) {
+  if (hours <= 1) return { range: '-1h', window: '5m' }
+  if (hours <= 6) return { range: '-6h', window: '5m' }
+  if (hours <= 24) return { range: '-24h', window: '15m' }
+  if (hours <= 168) return { range: '-7d', window: '1h' }
+  return { range: '-30d', window: '6h' }
+}
+
+async function fetchAdminHistory(domain, params = {}) {
+  const cfg = getEffectiveConfig()
+  if (!cfg.token) throw Error('API okuma yetkisi bekleniyor (Giriş / Kurulum veya CAMPUS_API_TOKEN)')
+
+  const cleanBase = cfg.apiUrl.replace(/\/+$/, '')
+  const url = new URL(`${cleanBase}/${encodeURIComponent(domain)}/history`)
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, String(v))
+  }
+
+  let response
+  try {
+    response = await fetch(url.toString(), {
+      method: 'GET',
+      redirect: 'error',
+      signal: AbortSignal.timeout(15000),
+      headers: {
+        'X-API-Key': cfg.token,
+        Accept: 'application/json'
+      }
+    })
+  } catch (err) {
+    const code = err?.cause?.code || err?.code || ''
+    const detail = err?.cause?.message || err?.message || 'bağlantı hatası'
+    throw Error(`Sunucuya ulaşılamadı (${url.origin})${code ? ' · ' + code : ''} · ${detail}`)
+  }
+
+  if (!response.ok) {
+    throw Error(`REST API · HTTP ${response.status}`)
+  }
+
+  const text = await response.text()
+  if (!text.trim()) return []
+  const parsed = JSON.parse(text)
+  if (Array.isArray(parsed)) return parsed
+  return parsed.data || parsed.records || parsed.rows || parsed.payload || []
+}
+
 async function queryWeather(hours) {
+  const cfg = getEffectiveConfig()
+  const data = {}
+  const allowed = new Set([...WEATHER_RAW_FIELDS, ...WEATHER_DERIVED_FIELDS])
+
+  if (cfg.apiMode === 'admin') {
+    const { range, window } = getAdminQueryWindow(hours)
+    const records = await fetchAdminHistory('meteo', { range, window, agg: 'mean' })
+    for (const r of records) {
+      const time = r._time || r.time
+      if (r._field !== undefined && r._value !== undefined) {
+        const field = r._field || r.field
+        if (allowed.has(field)) pushPoint(data, field, time, r._value ?? r.value)
+        continue
+      }
+      for (const [k, v] of Object.entries(r)) {
+        if (allowed.has(k)) pushPoint(data, k, time, v)
+      }
+    }
+    sortSeriesMap(data)
+    if (!Object.keys(data).length) throw Error('Bu aralıkta meteoroloji ölçümü bulunamadı')
+    return data
+  }
+
   const interval = INTERVALS[hours]
   const rawSet = JSON.stringify(WEATHER_RAW_FIELDS)
   const derivedSet = JSON.stringify(WEATHER_DERIVED_FIELDS)
@@ -338,7 +419,6 @@ async function queryWeather(hours) {
     |> keep(columns:["_time","_measurement","_field","_value"])`
 
   const records = await runFlux(flux, BUCKETS.weather)
-  const data = {}
   for (const r of records) {
     const field = r._field || r.field
     pushPoint(data, field, r._time || r.time, r._value ?? r.value)
@@ -349,6 +429,84 @@ async function queryWeather(hours) {
 }
 
 async function queryAirQuality(hours) {
+  const cfg = getEffectiveConfig()
+  const series = { ppm: {}, ugm3_anlik: {}, ugm3_nsa: {}, particulates: {}, derived: {}, aqi: {} }
+  const aqiMeta = {}
+
+  const ingestRecord = (r, forcedBirim, forcedMeasurement) => {
+    const measurement = forcedMeasurement || r._measurement || r.measurement
+    const time = r._time || r.time
+
+    if (r._field !== undefined && r._value !== undefined) {
+      const field = r._field || r.field
+      const value = r._value ?? r.value
+      if (measurement === 'turetilmis_veriler') {
+        if (GAS_DERIVED_FIELDS.includes(field)) pushPoint(series.derived, field, time, value)
+      } else if (measurement === 'aqi_verileri') {
+        const kosul = r.kosul || 'anlik_pt'
+        pushPoint(series.aqi, `${kosul}_${field}`, time, value)
+        if (r.dominant_pollutant || r.hki_sinif || r.hki_renk) {
+          aqiMeta[kosul] = {
+            dominant_pollutant: r.dominant_pollutant || null,
+            hki_sinif: r.hki_sinif || null,
+            hki_renk: r.hki_renk || null
+          }
+        }
+      } else if (GAS_PARTICULATE_FIELDS.includes(field)) {
+        pushPoint(series.particulates, field, time, value)
+      } else if (GAS_FIELDS.includes(field)) {
+        const birim = forcedBirim || r.birim || 'ppm'
+        if (series[birim]) pushPoint(series[birim], field, time, value)
+      }
+      return
+    }
+
+    if (measurement === 'aqi_verileri') {
+      const kosul = r.kosul || 'anlik_pt'
+      for (const [k, v] of Object.entries(r)) {
+        if (k.startsWith('_') || ['kosul', 'istasyon', 'birim', 'dominant_pollutant', 'hki_sinif', 'hki_renk'].includes(k)) continue
+        pushPoint(series.aqi, `${kosul}_${k}`, time, v)
+      }
+      if (r.dominant_pollutant || r.hki_sinif || r.hki_renk) {
+        aqiMeta[kosul] = {
+          dominant_pollutant: r.dominant_pollutant || null,
+          hki_sinif: r.hki_sinif || null,
+          hki_renk: r.hki_renk || null
+        }
+      }
+      return
+    }
+
+    for (const [k, v] of Object.entries(r)) {
+      if (measurement === 'turetilmis_veriler') {
+        if (GAS_DERIVED_FIELDS.includes(k)) pushPoint(series.derived, k, time, v)
+      } else if (GAS_PARTICULATE_FIELDS.includes(k)) {
+        pushPoint(series.particulates, k, time, v)
+      } else if (GAS_FIELDS.includes(k)) {
+        const birim = forcedBirim || r.birim || 'ppm'
+        if (series[birim]) pushPoint(series[birim], k, time, v)
+      }
+    }
+  }
+
+  if (cfg.apiMode === 'admin') {
+    const { range, window } = getAdminQueryWindow(hours)
+    const [ugm3AnlikRows, ugm3NsaRows, ppmRows, aqiRows, derivedRows] = await Promise.all([
+      fetchAdminHistory('gas', { range, window, agg: 'last', birim: 'ugm3_anlik' }),
+      fetchAdminHistory('gas', { range, window, agg: 'last', birim: 'ugm3_nsa' }).catch(() => []),
+      fetchAdminHistory('gas', { range, window, agg: 'last', birim: 'ppm' }).catch(() => []),
+      fetchAdminHistory('gas', { range, window, agg: 'last', measurement: 'aqi_verileri' }).catch(() => []),
+      fetchAdminHistory('gas', { range, window, agg: 'last', measurement: 'turetilmis_veriler' }).catch(() => [])
+    ])
+    for (const r of ugm3AnlikRows) ingestRecord(r, 'ugm3_anlik')
+    for (const r of ugm3NsaRows) ingestRecord(r, 'ugm3_nsa')
+    for (const r of ppmRows) ingestRecord(r, 'ppm')
+    for (const r of aqiRows) ingestRecord(r, null, 'aqi_verileri')
+    for (const r of derivedRows) ingestRecord(r, null, 'turetilmis_veriler')
+    for (const group of Object.values(series)) sortSeriesMap(group)
+    return { series, aqiMeta }
+  }
+
   const interval = INTERVALS[hours]
   const sensorSet = JSON.stringify([...GAS_PARTICULATE_FIELDS, ...GAS_FIELDS])
   const derivedSet = JSON.stringify(GAS_DERIVED_FIELDS)
@@ -363,40 +521,20 @@ async function queryAirQuality(hours) {
     |> keep(columns:["_time","_measurement","_field","_value","birim","kosul","dominant_pollutant","hki_sinif","hki_renk"])`
 
   const records = await runFlux(flux, BUCKETS.gas)
-  const series = { ppm: {}, ugm3_anlik: {}, ugm3_nsa: {}, particulates: {}, derived: {}, aqi: {} }
-  const aqiMeta = {}
-
-  for (const r of records) {
-    const measurement = r._measurement || r.measurement
-    const field = r._field || r.field
-    const time = r._time || r.time
-    const value = r._value ?? r.value
-
-    if (measurement === 'turetilmis_veriler') {
-      pushPoint(series.derived, field, time, value)
-    } else if (measurement === 'aqi_verileri') {
-      const kosul = r.kosul || 'anlik_pt'
-      pushPoint(series.aqi, `${kosul}_${field}`, time, value)
-      if (r.dominant_pollutant || r.hki_sinif || r.hki_renk) {
-        aqiMeta[kosul] = {
-          dominant_pollutant: r.dominant_pollutant || null,
-          hki_sinif: r.hki_sinif || null,
-          hki_renk: r.hki_renk || null
-        }
-      }
-    } else if (GAS_PARTICULATE_FIELDS.includes(field)) {
-      pushPoint(series.particulates, field, time, value)
-    } else if (GAS_FIELDS.includes(field)) {
-      const birim = r.birim || 'ppm'
-      if (series[birim]) pushPoint(series[birim], field, time, value)
-    }
-  }
+  for (const r of records) ingestRecord(r)
 
   for (const group of Object.values(series)) sortSeriesMap(group)
   return { series, aqiMeta }
 }
 
 async function queryGenericBucket(bucket, hours) {
+  const cfg = getEffectiveConfig()
+  if (cfg.apiMode === 'admin' && ADMIN_DOMAINS[bucket]) {
+    const { range, window } = getAdminQueryWindow(hours)
+    const records = await fetchAdminHistory(ADMIN_DOMAINS[bucket], { range, window, agg: 'last' })
+    return { bucket, hours, count: records.length, records }
+  }
+
   const interval = INTERVALS[hours]
   const flux = `from(bucket:${JSON.stringify(bucket)})
     |> range(start:-${hours}h)

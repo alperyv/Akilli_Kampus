@@ -37,9 +37,9 @@ npm start
 
 Gerekli ortam değişkenleri (opsiyonel):
 
-- `CAMPUS_API_URL`: Canlı REST API uç noktası
-- `CAMPUS_API_TOKEN`: API okuma yetki anahtarı
-- `CAMPUS_API_MODE`: `flux` veya `json`
+- `CAMPUS_API_URL`: Canlı REST API uç noktası (Node-RED Admin API: `http://<sunucu>:1880/api/v1/admin`)
+- `CAMPUS_API_TOKEN` (veya `SUPER_ADMIN_API_KEY`): Node-RED `X-API-Key` okuma anahtarı
+- `CAMPUS_API_MODE`: `admin` (varsayılan, Node-RED `GET /api/v1/admin/:domain/:mode`), `flux` veya `json`
 - `ML_API_URL`: Uzak AI tahmin servisi adresi (varsayılan port: `1890`)
 
 > Hassas bilgiler (`.env`, `runtime.config.json`, `auth.config.json`) `.gitignore` ile sürüm kontrolü dışında tutulmalıdır.
@@ -60,7 +60,7 @@ npx electron-builder --mac --arm64 --dir --publish never
 ### Sunucu Tarafı AI Servisi (`docker-ai-server/`)
 
 1. `docker-ai-server/` klasörünü hedef sunucuya kopyalayın.
-2. `.env.example` dosyasını `.env` olarak kopyalayıp kendi API bilgilerinizi girin.
+2. `.env.example` dosyasını `.env` olarak kopyalayıp kendi API bilgilerinizi girin (`CAMPUS_API_MODE=admin` ve `CAMPUS_API_TOKEN=<SUPER_ADMIN_API_KEY>`).
 3. İsteğe bağlı olarak ÇŞİDB veya geçmiş veri CSV/JSON dosyalarınızı `kayıtlar/csb/` klasörüne bırakın.
 4. Servisi başlatın:
 
@@ -68,7 +68,10 @@ npx electron-builder --mac --arm64 --dir --publish never
 docker compose up -d --build
 ```
 
-Konteyner çalışır durumdayken haftalık veri senkronizasyonu ve öz-eğitim görevi her Pazartesi `03:00` (`Europe/Istanbul`) saatinde otomatik olarak çalışır.
+Konteyner çalışır durumdayken:
+- **Haftalık eğitim** her Pazartesi `03:00` (`Europe/Istanbul`) saatinde otomatik çalışır.
+- **Saatlik tahmin girdisi yenileme** her saat `:05` geçe (eğitilmiş ağırlıkları koruyarak yalnızca son 24 ardışık saati güncelleyecek şekilde) otomatik çalışır.
+- Node-RED `gas` sorgularında CO₂ verileri ölçek hatasını önlemek için ayrı olarak `birim=ppm&fields=co2` parametresiyle çekilir; HKİ verileri `measurement=aqi_verileri` ile ayrı alınır.
 
 ## Tahmin servisini güncellerken
 

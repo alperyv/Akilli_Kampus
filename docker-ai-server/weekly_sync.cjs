@@ -40,9 +40,14 @@ function loadConfig() {
     } catch (_) {}
   }
   const baseUrl = (process.env.CAMPUS_API_BASE || process.env.CAMPUS_API_URL || fileCfg.CAMPUS_API_BASE || 'http://10.1.52.69:1880/api/v1/admin').replace(/\/+$/, '');
-  const token = process.env.CAMPUS_API_TOKEN || fileCfg.CAMPUS_API_TOKEN || fileCfg.token || '';
+  const token = process.env.CAMPUS_API_TOKEN || process.env.SUPER_ADMIN_API_KEY || fileCfg.CAMPUS_API_TOKEN || fileCfg.SUPER_ADMIN_API_KEY || fileCfg.token || '';
   const csbFeedUrl = process.env.CSB_FEED_URL || fileCfg.CSB_FEED_URL || '';
-  const apiMode = (process.env.CAMPUS_API_MODE || fileCfg.apiMode || 'flux').toLowerCase();
+  const rawApiMode = (process.env.CAMPUS_API_MODE || fileCfg.apiMode || '').toLowerCase();
+  // Node-RED /api/v1/admin yalnızca GET /api/v1/admin/:domain/:mode + X-API-Key kabul eder
+  const isNodeRedAdmin = /\/api\/v1\/admin(?:\/|$)/i.test(baseUrl);
+  const apiMode = (isNodeRedAdmin && rawApiMode !== 'flux-direct')
+    ? 'admin'
+    : (rawApiMode || (baseUrl.includes('/api/v2/query') ? 'flux' : 'admin'));
   return { baseUrl, token, csbFeedUrl, apiMode };
 }
 
@@ -75,7 +80,7 @@ function mapCampusField(field, birim) {
     case 'o3': return (!birim || birim === 'ugm3_anlik' || birim === 'ugm3_nsa') ? 'o3' : null;
     case 'so2': return (!birim || birim === 'ugm3_anlik' || birim === 'ugm3_nsa') ? 'so2' : null;
     case 'co': return (!birim || birim === 'ugm3_anlik' || birim === 'ugm3_nsa' || birim === 'ppm') ? 'co' : null;
-    case 'co2': return 'co2';
+    case 'co2': return (!birim || birim === 'ppm') ? 'co2' : null;
     default: return null;
   }
 }
@@ -125,7 +130,57 @@ function parseInfluxCsv(text) {
   return records;
 }
 
+function selectAllowedRange(days = 7) {
+  if (days <= 1) return '-24h';
+  if (days <= 7) return '-7d';
+  return '-30d';
+}
+
+async function fetchAdminEndpoint(baseUrl, token, domain, params = {}) {
+  const cleanBase = baseUrl.replace(/\/+$/, '');
+  const url = new URL(`${cleanBase}/${encodeURIComponent(domain)}/history`);
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null && v !== '') {
+      url.searchParams.set(k, String(v));
+    }
+  }
+
+  const res = await fetch(url.toString(), {
+    method: 'GET',
+    signal: AbortSignal.timeout(20000),
+    headers: {
+      'X-API-Key': token,
+      Accept: 'application/json'
+    }
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status} (${domain}${params.measurement ? '/' + params.measurement : params.birim ? '/' + params.birim : ''})`);
+  const text = await res.text();
+  if (!text.trim()) return [];
+  const parsed = JSON.parse(text);
+  if (Array.isArray(parsed)) return parsed;
+  return parsed.data || parsed.records || parsed.rows || parsed.payload || [];
+}
+
 async function fetchCampusBucket(baseUrl, token, apiMode, bucket, days = 7) {
+  if (apiMode === 'admin') {
+    const range = selectAllowedRange(days);
+    if (bucket === METEO_BUCKET) {
+      return fetchAdminEndpoint(baseUrl, token, 'meteo', { range, window: '1h', agg: 'mean' });
+    }
+    if (bucket === GAS_BUCKET) {
+      const [gasRows, co2Rows, aqiRows] = await Promise.all([
+        fetchAdminEndpoint(baseUrl, token, 'gas', { range, window: '1h', agg: 'last', birim: 'ugm3_anlik' }),
+        fetchAdminEndpoint(baseUrl, token, 'gas', { range, window: '1h', agg: 'last', birim: 'ppm', fields: 'co2' }).catch(() => []),
+        fetchAdminEndpoint(baseUrl, token, 'gas', { range, window: '1h', agg: 'last', measurement: 'aqi_verileri' }).catch(() => [])
+      ]);
+      return [
+        ...gasRows.map((r) => ({ ...r, birim: r.birim || 'ugm3_anlik' })),
+        ...co2Rows.map((r) => ({ ...r, birim: r.birim || 'ppm' })),
+        ...aqiRows
+      ];
+    }
+  }
+
   const flux = `from(bucket:${JSON.stringify(bucket)})
     |> range(start:-${days * 24}h)
     |> aggregateWindow(every:1h,fn:last,createEmpty:false,timeSrc:"_time")
