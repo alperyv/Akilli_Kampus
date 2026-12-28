@@ -3,7 +3,8 @@ const fs = require('node:fs')
 const path = require('node:path')
 const crypto = require('node:crypto')
 
-const DEFAULT_API_URL = process.env.CAMPUS_API_URL || 'http://10.1.52.69:1880/api/v1/admin'
+const { requireSecureEndpoint } = require('./docker-ai-server/transport.cjs')
+const DEFAULT_API_URL = process.env.CAMPUS_API_URL || 'https://10.1.52.69:1880/api/v1/admin'
 const DEFAULT_API_MODE = (process.env.CAMPUS_API_MODE || 'admin').toLowerCase() // 'admin' | 'flux' | 'json'
 const DEFAULT_ADMIN_USER = 'uteizleme'
 const DEFAULT_ADMIN_SALT = '96ce7f91e519deecd66384285b8f57b7'
@@ -278,6 +279,7 @@ async function runFlux(flux, bucket) {
     ? `${cfg.apiUrl}?org=${encodeURIComponent(cfg.org)}`
     : cfg.apiUrl
 
+  requireSecureEndpoint(targetUrl)
   const headers = {
     Authorization: `Token ${cfg.token}`,
     Accept: 'application/json, application/csv, text/csv'
@@ -357,6 +359,7 @@ async function fetchAdminHistory(domain, params = {}) {
     if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, String(v))
   }
 
+  requireSecureEndpoint(url)
   let response
   try {
     response = await fetch(url.toString(), {

@@ -37,7 +37,7 @@ npm start
 
 Gerekli ortam değişkenleri (opsiyonel):
 
-- `CAMPUS_API_URL`: Canlı REST API uç noktası (Node-RED Admin API: `http://<sunucu>:1880/api/v1/admin`)
+- `CAMPUS_API_URL`: Canlı REST API uç noktası (Node-RED Admin API: `https://<sunucu>:1880/api/v1/admin`)
 - `CAMPUS_API_TOKEN` (veya `SUPER_ADMIN_API_KEY`): Node-RED `X-API-Key` okuma anahtarı
 - `CAMPUS_API_MODE`: `admin` (varsayılan, Node-RED `GET /api/v1/admin/:domain/:mode`), `flux` veya `json`
 - `ML_API_URL`: Uzak AI tahmin servisi adresi (varsayılan port: `1890`)

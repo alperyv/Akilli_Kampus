@@ -21,6 +21,7 @@
     "asar": false,
     "files": [
       "api.cjs",
+      "docker-ai-server/transport.cjs",
       "desktop.cjs",
       "theme-preload.cjs",
       "index.html",

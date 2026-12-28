@@ -97,3 +97,11 @@ test('Pazartesi eğitilen model perşembe günü yeni ölçümlerle tahmin üret
   assert.equal(getModelStatus(undefined, outageNow).ready, false)
   assert.deepEqual(generateForecast(6, outageNow).series, {})
 })
+
+test('Kampüs anahtarı uzak HTTP adreslerine gönderilmez', () => {
+  const { requireSecureEndpoint } = require('../docker-ai-server/transport.cjs')
+  assert.throws(() => requireSecureEndpoint('http://10.1.52.69:1880/api/v1/admin'), /HTTPS/)
+  assert.throws(() => requireSecureEndpoint('http://localhost.example.org'), /HTTPS/)
+  requireSecureEndpoint('https://campus.example.org/api/v1/admin')
+  requireSecureEndpoint('http://127.0.0.1:1880/api/v1/admin')
+})

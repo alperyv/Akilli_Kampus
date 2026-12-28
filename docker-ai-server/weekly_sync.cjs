@@ -39,7 +39,7 @@ function loadConfig() {
       fileCfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
     } catch (_) {}
   }
-  const baseUrl = (process.env.CAMPUS_API_BASE || process.env.CAMPUS_API_URL || fileCfg.CAMPUS_API_BASE || 'http://10.1.52.69:1880/api/v1/admin').replace(/\/+$/, '');
+  const baseUrl = (process.env.CAMPUS_API_BASE || process.env.CAMPUS_API_URL || fileCfg.CAMPUS_API_BASE || 'https://10.1.52.69:1880/api/v1/admin').replace(/\/+$/, '');
   const token = process.env.CAMPUS_API_TOKEN || process.env.SUPER_ADMIN_API_KEY || fileCfg.CAMPUS_API_TOKEN || fileCfg.SUPER_ADMIN_API_KEY || fileCfg.token || '';
   const csbFeedUrl = process.env.CSB_FEED_URL || fileCfg.CSB_FEED_URL || '';
   const rawApiMode = (process.env.CAMPUS_API_MODE || fileCfg.apiMode || '').toLowerCase();
@@ -136,6 +136,8 @@ function selectAllowedRange(days = 7) {
   return '-30d';
 }
 
+const { requireSecureEndpoint } = require('./transport.cjs')
+
 async function fetchAdminEndpoint(baseUrl, token, domain, params = {}) {
   const cleanBase = baseUrl.replace(/\/+$/, '');
   const url = new URL(`${cleanBase}/${encodeURIComponent(domain)}/history`);
@@ -145,7 +147,9 @@ async function fetchAdminEndpoint(baseUrl, token, domain, params = {}) {
     }
   }
 
+  requireSecureEndpoint(url)
   const res = await fetch(url.toString(), {
+    redirect: 'error',
     method: 'GET',
     signal: AbortSignal.timeout(20000),
     headers: {
@@ -199,7 +203,9 @@ async function fetchCampusBucket(baseUrl, token, apiMode, bucket, days = 7) {
     body = flux;
   }
 
+  requireSecureEndpoint(baseUrl)
   const res = await fetch(baseUrl, {
+    redirect: 'error',
     method: 'POST',
     signal: AbortSignal.timeout(20000),
     headers,
